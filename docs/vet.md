@@ -175,11 +175,12 @@ down`), and the new project's next start passes.
 A project holds at most `PROXY_VET_HOSTS` custom domains (20 unless set),
 counted across its environments. At a start, the domains counted are
 those of the compose file it judges, and those that the project's other
-environments' containers serve. A compose file that would take the
-project past the limit is refused before any DNS lookup. When a new
-domain would take the project past it, the project's domains that none
-of these serve are let go, with a warning: they are verified again by
-their record the next time an environment uses them.
+environments' containers serve. A compose file whose new domains would
+take the project past the limit is refused before any DNS lookup. When a
+new domain would take the project past it, or a domain goes live while
+the project is past a limit lowered since, the project's domains that
+none of these serve are let go, with a warning: they are verified again
+by their record the next time an environment uses them.
 
 ### What the server's admin sees
 

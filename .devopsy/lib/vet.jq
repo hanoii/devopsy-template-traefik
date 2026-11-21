@@ -21,6 +21,7 @@
 #   say <level> <message> [<detail>...] [--fix|--hint <text> [<command>...]]...
 #   bump <project> <n>
 #   admin            (a problem only the server's admin can fix)
+#   again            (the door to run it again, once it bumped)
 #   problems <n>     (always last: no output is no verdict)
 #
 # Its arguments, by --arg, --rawfile and --slurpfile, read from
@@ -538,17 +539,23 @@ else
       end;
 
   # The verdict as lib/vet evals it: the claims written first, then what
-  # it says, the bumps and the count. A run that asks a bump says only
-  # what it did, the info and warning lines: the door runs it again,
-  # and that run says the rest.
+  # it says, the bumps and the count. A run that asks a bump for a line
+  # the project waits on (bumps) asks to be run again and says only what
+  # it did, the info and warning lines: the door runs it again, and that
+  # run says the rest. A tombstone's bump (drains) needs no run: it is
+  # left out of a run that refuses for the project, which the door would
+  # run again for it, and a later write asks it.
   def verdict($v):
-    ($v.bumps // []) as $bumps | ($v.msgs // []) as $msgs | ($v.admin // false) as $admin
-    | (($bumps | length) > 0 and ($admin | not)) as $bumping
+    ($v.bumps // []) as $bumps | ($v.drains // []) as $drains | ($v.msgs // []) as $msgs | ($v.admin // false) as $admin
+    | (($bumps | length) > 0 and ($admin | not)) as $again
+    | ([$msgs[] | select(.level == "error" and (.foradmin | not))] | length) as $n
+    | (if $again or $admin or $n == 0 then $bumps + $drains else $bumps end | unique) as $asked
     | (if $v.write != null then "write_claims " + ($v.write | @sh) else empty end),
-      (($msgs | map(select(.level != "error"))) + (if $bumping then [] else $msgs | map(select(.level == "error")) end) | .[] | line),
-      ($bumps[] | "bump \(.p) \(.e)"),
+      (($msgs | map(select(.level != "error"))) + (if $again then [] else $msgs | map(select(.level == "error")) end) | .[] | line),
+      ($asked[] | "bump \(.p) \(.e)"),
       (if $admin then "admin" else empty end),
-      "problems \(if $bumping then 0 else [$msgs[] | select(.level == "error" and (.foradmin | not))] | length end)";
+      (if $again then "again" else empty end),
+      "problems \(if $again then 0 else $n end)";
 
   if ($N | validname | not) then
     "say " + (["error", "this compose file's name\(if $N == "" then "" else ", \($N | shown)," end) is not one this server takes",
@@ -755,7 +762,8 @@ else
       # waits on and the tombstones, each entry drained once its counter
       # is past its number and no start holds a generation up to it
       # (probed only then: no start takes such a file), a counter not past
-      # it bumped; then, an entry left nowhere, the door's containers
+      # it bumped, a tombstone's too, which nobody waits on but whose
+      # counter nothing else would move; then, an entry left nowhere, the door's containers
       # (ps -a, after the probes) of other projects serving the host, one
       # failing the label-shape check serving every host.
       def stamp($p; $pl):
@@ -773,6 +781,7 @@ else
                 def drained: $C[.p] > .e and $PR["\(.p) \(.e)"] == "free";
                 [$s[] | if mywait or .holder == null then .from |= map(select(drained | not)) else . end
                   | select(.holder != null or (.from | length) > 0)] as $d
+                | ([$d[] | select(.holder == null) | .from[] | select($C[.p] <= .e) | {p, e}] | unique) as $drains
                 | [$d[] | select(mywait and (.from | length) == 0) | .host] as $cand
                 | if ($cand | length) > 0 and $cs2 == null then {next: ["containers2"]}
                   else
@@ -800,6 +809,7 @@ else
                     | verdict({write: (if $text != $disk then $text else null end),
                         msgs: ($labelmsgs + messages($p; [$reasons[] | select(.pending | not)]; $pl.drops; true)),
                         bumps: ([$reasons[] | .pending[]? | {p, e}] | unique),
+                        drains: $drains,
                         admin: any($reasons[]; .bad)})
                   end
               end

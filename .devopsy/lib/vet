@@ -14,13 +14,13 @@
 # asks for what it needs (`next ...`, the door's containers, DNS, the
 # lock, the generations of the door's starts), which this script gets
 # and runs it again with, until its verdict: a script of write_claims,
-# say, bump, admin and problems calls, evaluated here, so every message
+# say, bump, admin, again and problems calls, evaluated here, so every message
 # goes through `devopsy --say` as devopsy's own lines.
 #
 # The exit is the verdict, as the door reads it: 0 allows; 1 refuses for
 # the project to fix, after saying each problem on stderr and printing
-# `problems <n>` on stdout, or asks the door to bump a project's
-# generations and run it again; 2 refuses for the server's admin (jq
+# `problems <n>` on stdout, or asks the door to run it again once it
+# bumped the generations a waiting domain needs; 2 refuses for the server's admin (jq
 # missing, mnt/vet unreadable, a jq that fails), after saying why. Its
 # stdout carries `bump <project> <n>` and `problems <n>` lines and
 # nothing else: every tool's output goes elsewhere.
@@ -332,11 +332,13 @@ next() {
 # The calls vet.jq writes, its words quoted by @sh.
 problems=
 admin=false
+again=false
 bumps=
 say() {
   devopsy --say "$@" >&2 || for_admin "$checkname could not say what it found"
 }
 admin() { admin=true; }
+again() { again=true; }
 problems() { problems=$1; }
 bump() {
   bumps="${bumps}bump $1 $2
@@ -362,9 +364,10 @@ release_lock
 # The bumps, on any exit: the door makes each project's counter greater.
 printf '%s' "$bumps"
 [ "$admin" = false ] || exit 2
+[ "$again" = false ] || exit 1
 case $problems in
   '' | *[!0-9]*) for_admin "$checkname gave no verdict" ;;
-  0) [ -z "$bumps" ] || exit 1; exit 0 ;;
+  0) exit 0 ;;
 esac
 printf 'problems %s\n' "$problems"
 exit 1
