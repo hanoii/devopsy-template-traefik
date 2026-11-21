@@ -81,7 +81,11 @@ command -v jq >/dev/null 2>&1 ||
   for_admin "$checkname needs jq, which this server lacks" --fix "install jq on this server (Debian's package jq)"
 
 t=$(mktemp -d) || for_admin "$checkname could not make a temporary directory"
-trap 'rm -rf "$t"' EXIT
+# The bumps vet.jq's verdict asked, on any exit, for_admin's included: the
+# door makes each project's counter greater whatever the exit, and a
+# write may already be on disk.
+bumps=
+trap 'printf "%s" "$bumps"; rm -rf "$t"' EXIT
 
 # containers FILE: the door's containers, running or not, one JSON object
 # a line (name, state, labels). One gone between the listing and its
@@ -333,7 +337,6 @@ next() {
 problems=
 admin=false
 again=false
-bumps=
 say() {
   devopsy --say "$@" >&2 || for_admin "$checkname could not say what it found"
 }
@@ -361,8 +364,9 @@ done
 eval "$out"
 release_lock
 
-# The bumps, on any exit: the door makes each project's counter greater.
+# The bumps before the problems line, and none again from the EXIT trap.
 printf '%s' "$bumps"
+bumps=
 [ "$admin" = false ] || exit 2
 [ "$again" = false ] || exit 1
 case $problems in

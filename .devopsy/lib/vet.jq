@@ -17,9 +17,9 @@
 #
 # Any other output is the verdict:
 #
+#   bump <project> <n>
 #   write_claims <claims>   mnt/claims replaced, under the lock
 #   say <level> <message> [<detail>...] [--fix|--hint <text> [<command>...]]...
-#   bump <project> <n>
 #   admin            (a problem only the server's admin can fix)
 #   again            (the door to run it again, once it bumped)
 #   problems <n>     (always last: no output is no verdict)
@@ -538,11 +538,11 @@ else
       else error("no message for \($p.t)")
       end;
 
-  # The verdict as lib/vet evals it: the claims written first, then what
-  # it says, the bumps and the count. A run that asks a bump for a line
-  # the project waits on (bumps) asks to be run again and says only what
-  # it did, the info and warning lines: the door runs it again, and that
-  # run says the rest. A tombstone's bump (drains) needs no run: it is
+  # The verdict as lib/vet evals it: the bumps first, which lib/vet
+  # prints on any exit, then the claims written, what it says and the
+  # count. A run that asks a bump for a line the project waits on
+  # (bumps) asks to be run again and says only what it did, the info and
+  # warning lines: the door runs it again, and that run says the rest. A tombstone's bump (drains) needs no run: it is
   # left out of a run that refuses for the project, which the door would
   # run again for it, and a later write asks it.
   def verdict($v):
@@ -550,9 +550,9 @@ else
     | (($bumps | length) > 0 and ($admin | not)) as $again
     | ([$msgs[] | select(.level == "error" and (.foradmin | not))] | length) as $n
     | (if $again or $admin or $n == 0 then $bumps + $drains else $bumps end | unique) as $asked
-    | (if $v.write != null then "write_claims " + ($v.write | @sh) else empty end),
+    | ($asked[] | "bump \(.p) \(.e)"),
+      (if $v.write != null then "write_claims " + ($v.write | @sh) else empty end),
       (($msgs | map(select(.level != "error"))) + (if $again then [] else $msgs | map(select(.level == "error")) end) | .[] | line),
-      ($asked[] | "bump \(.p) \(.e)"),
       (if $admin then "admin" else empty end),
       (if $again then "again" else empty end),
       "problems \(if $again then 0 else $n end)";

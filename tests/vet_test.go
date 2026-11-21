@@ -457,6 +457,7 @@ type vetStep struct {
 	containers []vetBox // the door's containers (ps -a)
 	held       []string // "<project> <n>": a start holds generation n
 	lockClaims *string  // mnt/claims as another vet writes it while this one asks DNS
+	sayFails   bool     // lib/vet's stderr is /dev/full, so devopsy --say fails
 }
 
 // vetBox is a container of the door's: its user, compose project, name
@@ -577,10 +578,12 @@ while [ -e "$c/$k/env" ]; do
   file=$c/file.json
   [ ! -e "$s/file.json" ] || file=$s/file.json
   echo "--- $k" >>"$log"
+  err=$log
+  [ ! -e "$s/sayfails" ] || err=/dev/full
   DEVOPSY_DOOR_PROJECT=$project DEVOPSY_DOOR_PROJECT_ID=$id DEVOPSY_DOOR_JOINABLE=$joinable \
     DEVOPSY_DOOR_USERS=$c/users DEVOPSY_DOOR_GENERATIONS=$c/gens \
     FAKE_STEP=$s FAKE_LOG=$log FAKE_CLAIMS=$p/mnt/claims DOOR_LOG=$log \
-    sh "$c/../door.sh" "$p/lib/vet" <"$file" >/dev/null 2>>"$log" || true
+    sh "$c/../door.sh" "$p/lib/vet" <"$file" >/dev/null 2>>"$err" || true
   for pid in $pids; do { kill "$pid" && wait "$pid"; } 2>/dev/null || true; done
   echo "claims:" >>"$log"
   [ ! -e "$p/mnt/claims" ] || sed 's/^/  /' "$p/mnt/claims" >>"$log"
@@ -682,6 +685,9 @@ func runVetCases(t *testing.T, h host, cases []vetCase) []string {
 			put(n+"held", lines(s.held))
 			if s.lockClaims != nil {
 				put(n+"lockclaims", []byte(*s.lockClaims))
+			}
+			if s.sayFails {
+				put(n+"sayfails", nil)
 			}
 		}
 	}
@@ -833,6 +839,16 @@ asks containers
 exit 0
 claims:
   shop.example.net shop ` + shopID + `
+`},
+		{name: "a move whose words cannot be said, its bump printed all the same", claims: host + " blog " + blogID + "\n", file: shopFile, steps: []vetStep{
+			{dns: map[string]string{host: shopID}, sayFails: true},
+		},
+			want: `--- 1
+asks dns shop.example.net
+bump blog 0
+exit 2
+claims:
+  shop.example.net shop ` + shopID + ` waiting from blog ` + blogID + ` <=0
 `},
 		{name: "the old holder's starts after the move", claims: host + " shop " + shopID + " waiting from blog " + blogID + " <=0\n", file: blogFile, steps: []vetStep{
 			{project: "blog", dns: map[string]string{host: shopID}},
