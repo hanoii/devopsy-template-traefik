@@ -315,8 +315,10 @@ def claimstext: sort_by(.host) | map(claimline + "\n") | join("");
 # The DNS answers, `host<TAB>curl's exit<TAB>the resolver's JSON` lines:
 # by host, {ok: true, values: [{v, single}]} with the TXT values
 # (type 16), v unquoted when single (one string, which alone can match),
-# else {ok: false, why}. A name with no record (NXDOMAIN, or no TXT) is
-# an answer with no values.
+# else {ok: false, status} when the resolver answered with another status
+# than NOERROR or NXDOMAIN, which is the domain's DNS, or {ok: false, why}
+# when no answer of DNS came, which is the server's. A name with no
+# record (NXDOMAIN, or no TXT) is an answer with no values.
 def txtvalue:
   if startswith("\"") and endswith("\"") and length >= 2 and (.[1:length - 1] | contains("\"") | not)
   then {v: .[1:length - 1], single: true} else {v: ., single: false} end;
@@ -330,7 +332,7 @@ def parsedns($wait):
         elif ($j | type) != "object" or ($j.Status | type) != "number" then {ok: false, why: "the answer was not one of DNS"}
         elif $j.Status == 0 or $j.Status == 3 then
           {ok: true, values: [($j.Answer // [])[] | select(type == "object" and .type == 16 and (.data | type) == "string") | .data | txtvalue]}
-        else {ok: false, why: "the resolver answered \($j.Status | rcodename)"}
+        else {ok: false, status: ($j.Status | rcodename)}
         end));
 
 # Counters, `project n` lines (n empty for a missing file, read as 0),
@@ -651,7 +653,7 @@ else
                        if .st == "mine" then "ok"
                        elif .st == "minewait" then "wait"
                        elif (.host as $h | $dns | has($h) | not) then "changed"
-                       elif ($dns[.host].ok | not) then "dnsfail"
+                       elif ($dns[.host].ok | not) then (if $dns[.host].status then "dnsdomain" else "dnsfail" end)
                        elif proved(.) then (if .st == "other" then "move" else "claim" end)
                        elif .st == "other" then (if any(.line.from[]; same(.; $me)) then "nolonger" else "inuse" end)
                        else "unverified"
@@ -758,6 +760,13 @@ else
             [$hs[] | "it asked for the TXT record at _devopsy.\(.) and got no answer (\($dns[.].why))"]
               + ["this says nothing about the record\(if ($hs | length) > 1 then "s" else "" end) or the project: try again in a few minutes",
                  "if it keeps failing, tell the server's admin that this server cannot reach its DNS resolver (\($resolver))"]; []; []) | fornow] end)
+        + (of("dnsdomain") as $hs | if ($hs | length) == 0 then [] else ($hs | length > 1) as $many
+            | (if $many then "the domains'" else "the domain's" end) as $theirs | [error(
+            "\($hs | andlist) could not be verified for now: \(if $many then "their" else "its" end) DNS did not answer";
+            [$hs[] | "it asked for the TXT record at _devopsy.\(.) and got no answer from the domain's DNS (\($dns[.].status))"]
+              + ["this is about \($theirs) DNS, not this project or this server: try again in a few minutes, which does no harm",
+                 "if it keeps failing, whoever manages \($theirs) DNS can look into it"]; [];
+            [{text: "to see what \($theirs) DNS answers, its status in the header:", cmds: [$hs[] | "dig TXT _devopsy.\(.) @\($resolver)"]}]) | fornow] end)
         + (of("changed") as $hs | if ($hs | length) == 0 then [] else [error(
             "\($hs | andlist) could not be verified for now: other projects' work on this server changed \(if ($hs | length) > 1 then "them" else "it" end) while it was checked";
             ["this says nothing about the domain\(if ($hs | length) > 1 then "s" else "" end) or this project: try again in a minute"]; []; []) | fornow] end)

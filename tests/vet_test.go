@@ -1204,7 +1204,8 @@ claims:
 		},
 			want: `--- 1
 asks dns a.example.net b.example.net
-devopsy: error: a.example.net and b.example.net could not be verified for now: the server's DNS lookup failed
+devopsy: error: a.example.net could not be verified for now: the server's DNS lookup failed
+devopsy: error: b.example.net could not be verified for now: its DNS did not answer
 exit 3
 claims:
 `},
@@ -1271,9 +1272,9 @@ if [ -e "/answers/$n" ]; then cat "/answers/$n"; else printf '{"Status":3}'; fi
 `
 
 // vetStub builds the curl image's stub (stubCurl) on h as image, with
-// answers (host: the TXT value, an exit as "rc <n>", or a wait as "sleep
-// <seconds>" before no record), and names it to the vet of the project in
-// dir.
+// answers (host: the TXT value, an exit as "rc <n>", a wait as "sleep
+// <seconds>" before no record, or the resolver's status as "status <n>"),
+// and names it to the vet of the project in dir.
 func vetStub(h host, dir, image string, answers map[string]string) {
 	h.t.Helper()
 	var files []string
@@ -1282,6 +1283,8 @@ func vetStub(h host, dir, image string, answers map[string]string) {
 			files = append(files, "_devopsy."+host+".rc", rc)
 		} else if s, ok := strings.CutPrefix(a, "sleep "); ok {
 			files = append(files, "_devopsy."+host+".sleep", s)
+		} else if st, ok := strings.CutPrefix(a, "status "); ok {
+			files = append(files, "_devopsy."+host, `{"Status":`+st+`}`)
 		} else {
 			files = append(files, "_devopsy."+host, fmt.Sprintf(`{"Status":0,"Answer":[{"name":"_devopsy.%s.","type":16,"TTL":300,"data":"\"%s\""}]}`, host, a))
 		}
@@ -1572,12 +1575,20 @@ devopsy: | if shop never does, the server's admin can take those containers down
 	vet("the move done", blog, file("blog-prod", host), 0, "", "")
 	claims(host + " blog " + blogID + "\n")
 
-	// For now: DNS that fails, the lock held past its wait.
-	stub(map[string]string{"slow.example.net": "rc 28", "new.example.net": shopID})
+	// For now: DNS that fails, the server's or the domain's, the lock held
+	// past its wait.
+	stub(map[string]string{"slow.example.net": "rc 28", "bad.example.net": "status 2", "new.example.net": shopID})
 	vet("DNS failing", shop, file("shop-prod", "slow.example.net"), 3, "", `devopsy: error: slow.example.net could not be verified for now: the server's DNS lookup failed
 devopsy: | it asked for the TXT record at _devopsy.slow.example.net and got no answer (timed out after 20 seconds)
 devopsy: | this says nothing about the record or the project: try again in a few minutes
 devopsy: | if it keeps failing, tell the server's admin that this server cannot reach its DNS resolver (1.1.1.1)
+`)
+	vet("the domain's DNS failing", shop, file("shop-prod", "bad.example.net"), 3, "", `devopsy: error: bad.example.net could not be verified for now: its DNS did not answer
+devopsy: | it asked for the TXT record at _devopsy.bad.example.net and got no answer from the domain's DNS (SERVFAIL)
+devopsy: | this is about the domain's DNS, not this project or this server: try again in a few minutes, which does no harm
+devopsy: | if it keeps failing, whoever manages the domain's DNS can look into it
+devopsy: | to see what the domain's DNS answers, its status in the header:
+devopsy: | $ dig TXT _devopsy.bad.example.net @1.1.1.1
 `)
 	if out, err := docker("exec", "-d", "-u", "devopsy", "-w", dir, h.name, "flock", ".devopsy/mnt/claims.lock", "sleep", "6001"); err != nil {
 		t.Fatalf("%v: %s", err, out)
