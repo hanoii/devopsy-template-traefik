@@ -146,7 +146,7 @@ go test -count=1 ./tests                                   # the agents' names a
 ```
 
 - A plugin passes under Yaegi as well as Go: Yaegi differs from Go in ways only `yaegi test` shows.
-- The tests run the template on the real devopsy and a real Docker, never fakes: the template's contract with devopsy (its environment, its commands found by their `## Description:` line, `run --rm --no-deps -T` as compose runs it) is what breaks when devopsy changes, and a fake would pass there.
+- The tests run the template on the real devopsy and a real Docker, never fakes, but for the docker of the vet's cases (`fakeDocker`, answering their DNS and other projects' containers): the template's contract with devopsy (its environment, its commands found by their `## Description:` line, `run --rm --no-deps -T` as compose runs it) is what breaks when devopsy changes, and a fake would pass there.
 - CI (`ci.yml`) runs shellcheck, the plugins under Go and Yaegi, and the tests on every push.
 - `TestAgentsNamesWhatExists` (`tests/agents_test.go`, no build tag, so no Docker) fails on a path, a shell word or a Go name this file or an area cites that exists nowhere in the repository.
 - What needs a real ACME, DNS, Cloudflare or a public IP (certificates, acme-dns registrations, a real tunnel, `domains` against real DNS) is checked by hand on a throwaway machine (devopsy-cli's AGENTS.md, Checks), with Traefik on 18080 and 18443.

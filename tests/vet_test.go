@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -243,9 +244,10 @@ func TestVetLabels(t *testing.T) {
 		add(fmt.Sprintf("name %v", name), f, want)
 	}
 
-	// Every case one step of the vet's driver (vetDriver), the project
-	// shop with its own line in the live users, no DNS record anywhere;
-	// what it says, each message's first line.
+	// Every case one start of lib/vet's (runVetCases), the project shop
+	// with its own line in the live users, no DNS record anywhere; what it
+	// says, each message's first line, its problems line and its exit, 2
+	// for the admin's.
 	var steps []vetCase
 	for _, c := range cases {
 		steps = append(steps, vetCase{name: c.name, file: c.file, steps: []vetStep{{base: &c.base, joinable: c.joinable, id: &c.id}}})
@@ -253,21 +255,28 @@ func TestVetLabels(t *testing.T) {
 	got := runVetCases(t, h, steps)
 	for i, c := range cases {
 		var want strings.Builder
-		problems := 0
+		problems, admin := 0, false
 		for _, w := range c.want {
 			if w == "admin" {
-				want.WriteString("admin\n")
+				admin = true
 				continue
 			}
-			want.WriteString("say error " + w + "\n")
+			want.WriteString("devopsy: error: " + w + "\n")
 			if !strings.HasPrefix(w, "this server's check") {
 				problems++
 			}
 		}
-		fmt.Fprintf(&want, "problems %d\n", problems)
+		switch {
+		case admin:
+			want.WriteString("exit 2\n")
+		case problems > 0:
+			fmt.Fprintf(&want, "problems %d\nexit 1\n", problems)
+		default:
+			want.WriteString("exit 0\n")
+		}
 		var said strings.Builder
 		for _, line := range strings.Split(got[i], "\n") {
-			if strings.HasPrefix(line, "say ") || line == "admin" || strings.HasPrefix(line, "problems ") || strings.HasPrefix(line, "jq") {
+			if strings.HasPrefix(line, "devopsy: error: ") || strings.HasPrefix(line, "problems ") || strings.HasPrefix(line, "exit ") {
 				said.WriteString(line + "\n")
 			}
 		}
@@ -420,7 +429,7 @@ var vetUsers = []string{"devopsy-shop shop " + shopID, "devopsy-blog blog " + bl
 // vetCase is a run of the vet's starts on one server: mnt/claims and the
 // door's counters as they start, the file each start judges, then each
 // step, in order, sharing mnt/claims and the counters, and what the
-// driver prints of them (want).
+// harness prints of them (want).
 type vetCase struct {
 	name     string
 	claims   string
@@ -442,13 +451,10 @@ type vetStep struct {
 	users    []string // vetUsers when nil
 	// dns: a host's TXT values at _devopsy.<host>, joined by commas, or
 	// timeout or servfail; a host not here has no record.
-	dns map[string]string
-	// The door's containers (ps -a) for the cap, and for the clear when
-	// clear is nil.
-	containers, clear []vetBox
-	held              []string // "<project> <n>": a start holds generation n
-	busy              bool     // mnt/claims.lock stays held
-	lockClaims        *string  // mnt/claims as another vet left it, read under the lock
+	dns        map[string]string
+	containers []vetBox // the door's containers (ps -a)
+	held       []string // "<project> <n>": a start holds generation n
+	lockClaims *string  // mnt/claims as another vet writes it while this one asks DNS
 }
 
 // vetBox is a container of the door's: its user, compose project, name
@@ -498,137 +504,94 @@ func siteFile(compose string, hosts ...string) map[string]any {
 	}}}}
 }
 
-// vetDriver runs lib/vet.jq's phases on each case directory, as lib/vet
-// runs them, each thing it asks for answered from the step's files, and
-// does the door's part: each bump of a live project's makes its counter
-// greater, and a refusal after one runs again, once. It prints what vet.jq
-// asks for, what it writes, says, bumps and its verdict, then mnt/claims.
-const vetDriver = `set -eu
-JQ=$1
-VETJQ=$2
-shift 2
-tab=$(printf '\t')
-for c in "$@"; do
-  echo "=== ${c##*/}"
-  : >"$c/claims.now"
-  [ ! -e "$c/claims" ] || cp "$c/claims" "$c/claims.now"
-  : >"$c/counters.now"
-  [ ! -e "$c/counters" ] || cp "$c/counters" "$c/counters.now"
-  k=1
-  while [ -e "$c/$k.args" ]; do
-    s=$c/$k
-    vet() {
-      w=$c/w
-      rm -rf "$w"
-      mkdir "$w"
-      for f in users claims disk dns containers containers2 counters probes; do : >"$w/$f"; done
-      phase=look rounds=0 state=false havec=false havec2=false
-      file=$c/file.json
-      [ ! -e "$s.file.json" ] || file=$s.file.json
-      . "$s.args"
-      reread() {
-        cp "$s.users" "$w/users"
-        cp "$c/claims.now" "$w/claims"
-        cp "$c/claims.now" "$w/disk"
-      }
-      next() {
-        what=$1
-        shift
-        case $what in users) ;; stamp) echo "asks stamp" ;; *) echo "asks $what${*:+ $*}" ;; esac
-        case $what in
-          users) state=true; reread ;;
-          containers) [ ! -e "$s.containers" ] || cp "$s.containers" "$w/containers"; havec=true ;;
-          containers2)
-            if [ -e "$s.clear" ]; then cp "$s.clear" "$w/containers2"
-            elif [ -e "$s.containers" ]; then cp "$s.containers" "$w/containers2"; fi
-            havec2=true ;;
-          dns)
-            for h; do
-              l=$(grep "^$h$tab" "$s.dns" 2>/dev/null || printf '%s\t0\t{"Status":3}' "$h")
-              printf '%s\n' "$l" >>"$w/dns"
-            done
-            rounds=$((rounds + 1))
-            [ "$phase" = look ] || reread ;;
-          lock)
-            if [ -e "$s.busy" ]; then phase=busy
-            else
-              [ ! -e "$s.lockclaims" ] || cp "$s.lockclaims" "$c/claims.now"
-              phase=locked
-              reread
-            fi ;;
-          stamp)
-            if [ $# -gt 0 ]; then printf '%s' "$1" >"$c/claims.now"; printf '%s' "$1" >"$w/disk"; echo "writes:"; sed 's/^/  /' "$c/claims.now"; fi
-            phase=stamp ;;
-          counters)
-            for p; do
-              printf '%s %s\n' "$p" "$(awk -v p="$p" '$1 == p { print $2 }' "$c/counters.now")" >>"$w/counters"
-            done ;;
-          probe)
-            while [ $# -ge 2 ]; do
-              r=free
-              ! awk -v p="$1" -v e="$2" '$1 == p && $2 + 0 <= e + 0 { f = 1 } END { exit !f }' "$s.held" || r=held
-              printf '%s %s %s\n' "$1" "$2" "$r" >>"$w/probes"
-              shift 2
-            done ;;
-          *) echo "asks for no known thing"; return 1 ;;
-        esac
-      }
-      runs=0
-      while :; do
-        runs=$((runs + 1))
-        [ "$runs" -le 30 ] || { echo "no verdict"; return 0; }
-        set --
-        if [ "$state" = true ]; then
-          set -- --rawfile users "$w/users" --rawfile claims "$w/claims" --rawfile disk "$w/disk" --rawfile dns "$w/dns" \
-            --rawfile counters "$w/counters" --rawfile probes "$w/probes" \
-            --slurpfile containers "$w/containers" --arg havecontainers "$havec" \
-            --slurpfile containers2 "$w/containers2" --arg havecontainers2 "$havec2"
-        fi
-        out=$("$JQ" -r -f "$VETJQ" --arg phase "$phase" --arg base "$base" --arg entrypoints "$(printf 'web\nwebsecure\ntunnel\n')" \
-          --arg resolvers "$(printf 'le-http01\nle-dns01-selfhosted\nle-dns01-cloudflare\n')" --arg joinable "$joinable" \
-          --arg id "$id" --arg project "$project" --arg cap "$cap" --arg resolver 1.1.1.1 --arg dnswait 20 --arg lockwait 10 \
-          --arg dnsrounds "$rounds" "$@" <"$file" 2>&1) || { echo "jq failed: $out"; return 0; }
-        case $out in
-          "next "*) eval "$out" ;;
-          *) break ;;
-        esac
-      done
-      problems= admin=false bumps=
-      say() { printf 'say %s %s\n' "$1" "$2"; }
-      admin() { admin=true; echo admin; }
-      problems() { problems=$1; echo "problems $1"; }
-      bump() { bumps="$bumps $1"; echo "bump $1 $2"; }
-      write_claims() { printf '%s' "$1" >"$c/claims.now"; echo "writes"; }
-      eval "$out"
-      if [ "$admin" = true ]; then echo "exit 2"
-      elif [ "$problems" != 0 ] || [ -n "$bumps" ]; then echo "exit 1"
-      else echo "exit 0"
-      fi
-    }
-    echo "--- $k"
-    out=$(vet)
-    printf '%s\n' "$out"
-    bumped=false
-    for b in $(printf '%s\n' "$out" | awk '$1 == "bump" { print $2 ":" $3 }'); do
-      p=${b%:*} e=${b#*:}
-      awk -v p="$p" '$2 == p { f = 1 } END { exit !f }' "$s.users" || continue
-      bumped=true
-      awk -v p="$p" -v e="$e" 'BEGIN { n = e + 1 } $1 == p { if ($2 + 0 > n) n = $2; next } { print } END { print p, n }' "$c/counters.now" >"$c/counters.tmp"
-      mv "$c/counters.tmp" "$c/counters.now"
+// fakeDocker is the docker of the vet's cases, bound over the host's in a
+// mount namespace of their own: what the step's directory (FAKE_STEP)
+// answers, each request said in FAKE_LOG. ps lists one id per container
+// of the step's, inspect gives their lines, image inspect finds the curl
+// image, and run is the DNS lookup, its hosts after the script and
+// its wait, each answered from the step's records, else with no record,
+// and mnt/claims (FAKE_CLAIMS) replaced by the step's lockclaims first.
+const fakeDocker = `#!/bin/sh
+s=$FAKE_STEP
+case $1 in
+  ps)
+    echo "asks containers" >>"$FAKE_LOG"
+    awk '{ print "c" NR }' "$s/containers"
+    ;;
+  inspect) cat "$s/containers" ;;
+  image) ;;
+  run)
+    while [ "$1" != -c ]; do shift; done
+    shift 4
+    echo "asks dns $*" >>"$FAKE_LOG"
+    [ ! -e "$s/lockclaims" ] || mv "$s/lockclaims" "$FAKE_CLAIMS"
+    tab=$(printf '\t')
+    for h; do
+      grep "^$h$tab" "$s/dns" || printf '%s\t0\t{"Status":3}\n' "$h"
     done
-    if [ "$bumped" = true ] && [ "$(printf '%s\n' "$out" | tail -n 1)" = "exit 1" ]; then
-      echo "--- $k again"
-      vet
-    fi
-    echo "claims:"
-    sed 's/^/  /' "$c/claims.now"
-    k=$((k + 1))
-  done
+    ;;
+  *) echo "fake docker: $*" >&2; exit 99 ;;
+esac
+`
+
+// vetCases runs one case's steps, its directory $1, through lib/vet
+// itself as the door runs it (doorRun): a copy of the checkout's lib/ and
+// a mnt/ of its own, the step's settings, live users and held
+// generations (a shell holding each lock file shared), the real devopsy
+// saying its words. Its log: what the vet asked, said and printed, its
+// exit, the door's rerun, then mnt/claims, by step.
+const vetCases = `set -eu
+c=$1
+p=$c/proj/.devopsy
+mkdir -p "$p/mnt/vet" "$c/gens"
+cp -R /src/.devopsy/lib "$p/"
+printf 'web\nwebsecure\ntunnel\n' >"$p/mnt/vet/entrypoints"
+printf 'le-http01\nle-dns01-selfhosted\nle-dns01-cloudflare\n' >"$p/mnt/vet/resolvers"
+echo vet-doh-stub:1 >"$p/mnt/vet/curl-image"
+id -u >"$p/mnt/vet/uid"
+[ ! -s "$c/claims" ] || cp "$c/claims" "$p/mnt/claims"
+while read -r q n; do
+  mkdir -p "$c/gens/$q"
+  echo "$n" >"$c/gens/$q/counter"
+done <"$c/counters"
+log=$c/log
+: >"$log"
+k=1
+while [ -e "$c/$k/env" ]; do
+  s=$c/$k
+  . "$s/env"
+  printf '%s\n' "$base" >"$p/mnt/vet/base-domain"
+  echo "$cap" >"$p/mnt/vet/hosts-cap"
+  cp "$s/users" "$c/users"
+  pids=
+  while read -r q n; do
+    mkdir -p "$c/gens/$q"
+    f=$c/gens/$q/$n
+    : >>"$f"
+    sh -c 'exec 9<"$1" && flock -s 9 && exec sleep 600' sh "$f" &
+    pids="$pids $!"
+    until ! flock -n -x "$f" true; do sleep 0.01; done
+  done <"$s/held"
+  file=$c/file.json
+  [ ! -e "$s/file.json" ] || file=$s/file.json
+  echo "--- $k" >>"$log"
+  DEVOPSY_DOOR_PROJECT=$project DEVOPSY_DOOR_PROJECT_ID=$id DEVOPSY_DOOR_JOINABLE=$joinable \
+    DEVOPSY_DOOR_USERS=$c/users DEVOPSY_DOOR_GENERATIONS=$c/gens \
+    FAKE_STEP=$s FAKE_LOG=$log FAKE_CLAIMS=$p/mnt/claims DOOR_LOG=$log \
+    sh "$c/../door.sh" "$p/lib/vet" <"$file" >/dev/null 2>>"$log" || true
+  for pid in $pids; do { kill "$pid" && wait "$pid"; } 2>/dev/null || true; done
+  echo "claims:" >>"$log"
+  [ ! -e "$p/mnt/claims" ] || sed 's/^/  /' "$p/mnt/claims" >>"$log"
+  k=$((k + 1))
 done
 `
 
-// runVetCases runs the driver on each case, on jq 1.6 and the latest,
-// which must print the same, and gives each case's output.
+// runVetCases runs each case through lib/vet itself (vetCases), on jq
+// 1.6 and the latest, which must print the same, and gives each case's
+// log, the details of each message left out (their first lines kept).
+// Each jq runs in a mount namespace of its own, as root, with it bound
+// over the host's jq and fakeDocker over its docker, then as the deploy
+// user, the cases in parallel: lib/vet sets its own PATH.
 func runVetCases(t *testing.T, h host, cases []vetCase) []string {
 	t.Helper()
 	var tarball bytes.Buffer
@@ -654,14 +617,16 @@ func runVetCases(t *testing.T, h host, cases []vetCase) []string {
 		}
 		return []byte(strings.Join(ls, "\n") + "\n")
 	}
-	put("driver.sh", []byte(vetDriver))
+	put("cases/door.sh", []byte(doorRun))
+	put("cases.sh", []byte(vetCases))
+	put("docker", []byte(fakeDocker))
 	for i, c := range cases {
-		d := fmt.Sprintf("%03d/", i)
+		d := fmt.Sprintf("cases/%03d/", i)
 		put(d+"file.json", jsonOf(c.file))
 		put(d+"claims", []byte(c.claims))
 		put(d+"counters", []byte(c.counters))
 		for k, s := range c.steps {
-			n := fmt.Sprintf("%s%d", d, k+1)
+			n := fmt.Sprintf("%s%d/", d, k+1)
 			project, id, base, joinable, hcap := "shop", shopID, "vm1.example.com", "traefik", 20
 			if s.project != "" {
 				project, id = s.project, map[string]string{"blog": blogID, "news": newsID}[s.project]
@@ -678,15 +643,15 @@ func runVetCases(t *testing.T, h host, cases []vetCase) []string {
 			if s.cap != 0 {
 				hcap = s.cap
 			}
-			put(n+".args", []byte(fmt.Sprintf("project=%s id=%s base=%s joinable=%s cap=%d\n", shQuote(project), shQuote(id), shQuote(base), shQuote(joinable), hcap)))
+			put(n+"env", []byte(fmt.Sprintf("project=%s id=%s base=%s joinable=%s cap=%d\n", shQuote(project), shQuote(id), shQuote(base), shQuote(joinable), hcap)))
 			if s.file != nil {
-				put(n+".file.json", jsonOf(s.file))
+				put(n+"file.json", jsonOf(s.file))
 			}
 			users := s.users
 			if users == nil {
 				users = vetUsers
 			}
-			put(n+".users", lines(users))
+			put(n+"users", lines(users))
 			var dns []string
 			for host, v := range s.dns {
 				answer := `{"Status":0,"Answer":[`
@@ -706,39 +671,48 @@ func runVetCases(t *testing.T, h host, cases []vetCase) []string {
 				}
 				dns = append(dns, host+"\t0\t"+answer+"]}")
 			}
-			put(n+".dns", lines(dns))
-			boxes := func(bs []vetBox) []byte {
-				var ls []string
-				for _, b := range bs {
-					ls = append(ls, b.json(t))
-				}
-				return lines(ls)
+			put(n+"dns", lines(dns))
+			var boxes []string
+			for _, b := range s.containers {
+				boxes = append(boxes, b.json(t))
 			}
-			if s.containers != nil {
-				put(n+".containers", boxes(s.containers))
-			}
-			if s.clear != nil {
-				put(n+".clear", boxes(s.clear))
-			}
-			put(n+".held", lines(s.held))
-			if s.busy {
-				put(n+".busy", nil)
-			}
+			put(n+"containers", lines(boxes))
+			put(n+"held", lines(s.held))
 			if s.lockClaims != nil {
-				put(n+".lockclaims", []byte(*s.lockClaims))
+				put(n+"lockclaims", []byte(*s.lockClaims))
 			}
 		}
 	}
 	if err := tw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	out, stderr, code := h.run("/", nil, tarball.String(), `set -eu
-		d=$(mktemp -d) && cd "$d" && tar -xf -
-		for jq in jq-1.6 jq-1.8.1; do sh driver.sh "$jq" /src/.devopsy/lib/vet.jq "$d"/[0-9]* >"$jq.out" 2>&1 || { cat "$jq.out"; exit 1; }; done
-		if cmp -s jq-1.6.out jq-1.8.1.out; then cat jq-1.6.out; else echo "jq-1.6 and jq-1.8.1 differ:"; diff jq-1.6.out jq-1.8.1.out || true; fi
-		rm -rf "$d"`)
-	if code != 0 || strings.HasPrefix(out, "jq-1.6 and") {
-		t.Fatalf("exit %d: %s%s", code, out, stderr)
+	cmd := exec.Command("docker", "exec", "-i", h.name, "sh", "-c", `set -eu
+		d=$(mktemp -d) && cd "$d" && cat >all.tar
+		for jq in jq-1.6 jq-1.8.1; do
+		  mkdir "$jq" && tar -xf all.tar -C "$jq" && chmod 755 "$jq/docker"
+		done
+		chown -R devopsy:devopsy "$d"
+		for jq in jq-1.6 jq-1.8.1; do
+		  unshare -m sh -c 'mount --bind "$1/docker" /usr/bin/docker && mount --bind "/usr/local/bin/$2" /usr/bin/jq &&
+		    cd "$1" && HOME=/home/devopsy exec setpriv --reuid devopsy --regid devopsy --init-groups \
+		    sh -c "ls -d \"\$PWD\"/cases/[0-9]* | xargs -P 8 -n 1 sh cases.sh"' sh "$d/$jq" "$jq" >"$jq.out" 2>&1 &
+		done
+		wait
+		for jq in jq-1.6 jq-1.8.1; do
+		  [ ! -s "$jq.out" ] || { echo "$jq:"; cat "$jq.out"; exit 1; }
+		  for c in "$jq"/cases/[0-9]*; do
+		    echo "=== ${c##*/}"
+		    grep -v '^devopsy: | ' "$c/log" | sed "s|$d/$jq/cases/[0-9]*/||g"
+		  done >"$jq.all"
+		done
+		if cmp -s jq-1.6.all jq-1.8.1.all; then cat jq-1.6.all; else echo "jq-1.6 and jq-1.8.1 differ:"; diff jq-1.6.all jq-1.8.1.all || true; fi
+		cd / && rm -rf "$d"`)
+	var stdout, stderr strings.Builder
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(tarball.Bytes()), &stdout, &stderr
+	err := cmd.Run()
+	out := stdout.String()
+	if err != nil || strings.HasPrefix(out, "jq-1.6 and") {
+		t.Fatalf("%v: %s%s", err, out, stderr.String())
 	}
 	got := make([]string, len(cases))
 	for _, block := range strings.Split(out, "=== ")[1:] {
@@ -778,17 +752,12 @@ func TestVetClaims(t *testing.T) {
 		},
 			want: `--- 1
 asks dns shop.example.net
-asks lock
-asks stamp
-asks containers2
-writes
-say info shop.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
-problems 0
+asks containers
+devopsy: shop.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
 exit 0
 claims:
   shop.example.net shop ` + shopID + `
 --- 2
-problems 0
 exit 0
 claims:
   shop.example.net shop ` + shopID + `
@@ -799,13 +768,13 @@ claims:
 		},
 			want: `--- 1
 asks dns shop.example.net
-say error shop.example.net is not verified as this project's yet
+devopsy: error: shop.example.net is not verified as this project's yet
 problems 1
 exit 1
 claims:
 --- 2
 asks dns shop.example.net
-say error shop.example.net is not verified as this project's yet
+devopsy: error: shop.example.net is not verified as this project's yet
 problems 1
 exit 1
 claims:
@@ -815,7 +784,7 @@ claims:
 		},
 			want: `--- 1
 asks dns shop.example.net
-say error shop.example.net is in use by another project on this server
+devopsy: error: shop.example.net is in use by another project on this server
 problems 1
 exit 1
 claims:
@@ -826,57 +795,38 @@ claims:
 		},
 			want: `--- 1
 asks dns shop.example.net
-asks lock
-say error shop.example.net is in use by another project on this server
+devopsy: error: shop.example.net is in use by another project on this server
 problems 1
 exit 1
 claims:
   shop.example.net shop ` + shopID + `
 `},
 		{name: "a move, the old holder's containers running, stopped, gone", claims: host + " blog " + blogID + "\n", file: shopFile, steps: []vetStep{
-			{dns: map[string]string{host: shopID}, clear: []vetBox{box("blog", "blog-prod", "running", host)}},
-			{clear: []vetBox{box("blog", "blog-prod", "exited", host), box("shop", "shop-prod", "running", host)}},
+			{dns: map[string]string{host: shopID}, containers: []vetBox{box("blog", "blog-prod", "running", host)}},
+			{containers: []vetBox{box("blog", "blog-prod", "exited", host), box("shop", "shop-prod", "running", host)}},
 			{},
 		},
 			want: `--- 1
 asks dns shop.example.net
-asks lock
-asks stamp
-writes:
-  shop.example.net shop ` + shopID + ` waiting from blog ` + blogID + `
-asks counters blog
-writes
-say info shop.example.net is now this project's, taken over from project blog
+devopsy: shop.example.net is now this project's, taken over from project blog
 bump blog 0
-problems 0
 exit 1
---- 1 again
-asks lock
-asks stamp
-asks counters blog
-asks probe blog 0
-asks containers2
-writes
-say error shop.example.net cannot go live here yet: project blog's containers are still set to serve it
+(the door runs it again)
+asks containers
+devopsy: error: shop.example.net cannot go live here yet: project blog's containers are still set to serve it
 problems 1
 exit 1
 claims:
   shop.example.net shop ` + shopID + ` waiting
 --- 2
-asks lock
-asks stamp
-asks containers2
-say error shop.example.net cannot go live here yet: project blog's containers are still set to serve it
+asks containers
+devopsy: error: shop.example.net cannot go live here yet: project blog's containers are still set to serve it
 problems 1
 exit 1
 claims:
   shop.example.net shop ` + shopID + ` waiting
 --- 3
-asks lock
-asks stamp
-asks containers2
-writes
-problems 0
+asks containers
 exit 0
 claims:
   shop.example.net shop ` + shopID + `
@@ -887,19 +837,15 @@ claims:
 		},
 			want: `--- 1
 asks dns shop.example.net
-say error service web: shop.example.net is no longer this project's: its DNS record now names another project on this server
+devopsy: error: service web: shop.example.net is no longer this project's: its DNS record now names another project on this server
 problems 1
 exit 1
 claims:
   shop.example.net shop ` + shopID + ` waiting from blog ` + blogID + ` <=0
 --- 2
 asks dns blog.example.net
-asks lock
-asks stamp
-asks containers2
-writes
-say info blog.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
-problems 0
+asks containers
+devopsy: blog.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
 exit 0
 claims:
   blog.example.net blog ` + blogID + `
@@ -910,24 +856,11 @@ claims:
 		},
 			want: `--- 1
 asks dns shop.example.net
-asks lock
-asks stamp
-writes:
-  shop.example.net blog ` + blogID + ` waiting from shop ` + shopID + `
-asks counters shop
-writes
-say info shop.example.net is now this project's, taken over from project shop
+devopsy: shop.example.net is now this project's, taken over from project shop
 bump shop 0
-problems 0
 exit 1
---- 1 again
-asks lock
-asks stamp
-asks counters shop
-asks probe shop 0
-asks containers2
-writes
-problems 0
+(the door runs it again)
+asks containers
 exit 0
 claims:
   shop.example.net blog ` + blogID + `
@@ -937,7 +870,7 @@ claims:
 		},
 			want: `--- 1
 asks dns shop.example.net
-say error shop.example.net is in use by another project on this server
+devopsy: error: shop.example.net is in use by another project on this server
 problems 1
 exit 1
 claims:
@@ -949,34 +882,17 @@ claims:
 		},
 			want: `--- 1
 asks dns shop.example.net
-asks lock
-asks stamp
-writes:
-  shop.example.net shop ` + shopID + ` waiting from blog ` + blogID + `
-asks counters blog
-writes
-say info shop.example.net is now this project's, taken over from project blog
+devopsy: shop.example.net is now this project's, taken over from project blog
 bump blog 3
-problems 0
 exit 1
---- 1 again
-asks lock
-asks stamp
-asks counters blog
-asks probe blog 3
-say error shop.example.net cannot go live here yet: project blog is in the middle of a command begun before the domain became this project's
+(the door runs it again)
+devopsy: error: shop.example.net cannot go live here yet: project blog is in the middle of a command begun before the domain became this project's
 problems 1
 exit 1
 claims:
   shop.example.net shop ` + shopID + ` waiting from blog ` + blogID + ` <=3
 --- 2
-asks lock
-asks stamp
-asks counters blog
-asks probe blog 3
-asks containers2
-writes
-problems 0
+asks containers
 exit 0
 claims:
   shop.example.net shop ` + shopID + `
@@ -987,27 +903,13 @@ claims:
 			},
 			want: `--- 1
 asks dns a.example.net b.example.net
-asks lock
-asks stamp
-writes:
-  a.example.net shop ` + shopID + ` waiting from blog ` + blogID + `
-  b.example.net shop ` + shopID + ` waiting from news ` + newsID + `
-asks counters blog news
-writes
-say info a.example.net is now this project's, taken over from project blog
-say info b.example.net is now this project's, taken over from project news
+devopsy: a.example.net is now this project's, taken over from project blog
+devopsy: b.example.net is now this project's, taken over from project news
 bump blog 0
 bump news 0
-problems 0
 exit 1
---- 1 again
-asks lock
-asks stamp
-asks counters blog news
-asks probe blog 0 news 0
-asks containers2
-writes
-problems 0
+(the door runs it again)
+asks containers
 exit 0
 claims:
   a.example.net shop ` + shopID + `
@@ -1019,36 +921,17 @@ claims:
 		},
 			want: `--- 1
 asks dns shop.example.net
-asks lock
-asks stamp
-writes:
-  shop.example.net news ` + newsID + ` waiting from blog ` + blogID + ` <=3 from shop ` + shopID + `
-asks counters blog shop
-asks probe blog 3
-writes
-say info shop.example.net is now this project's, taken over from project shop
+devopsy: shop.example.net is now this project's, taken over from project shop
 bump shop 0
-problems 0
 exit 1
---- 1 again
-asks lock
-asks stamp
-asks counters blog shop
-asks probe shop 0 blog 3
-writes
-say error shop.example.net cannot go live here yet: project blog is in the middle of a command begun before the domain became this project's
+(the door runs it again)
+devopsy: error: shop.example.net cannot go live here yet: project blog is in the middle of a command begun before the domain became this project's
 problems 1
 exit 1
 claims:
   shop.example.net news ` + newsID + ` waiting from blog ` + blogID + ` <=3
 --- 2
-asks lock
-asks stamp
-asks counters blog
-asks probe blog 3
-asks containers2
-writes
-problems 0
+asks containers
 exit 0
 claims:
   shop.example.net news ` + newsID + `
@@ -1061,19 +944,10 @@ claims:
 			want: `--- 1
 asks containers
 asks dns c.example.net
-asks lock
-asks stamp
-writes:
-  a.example.net - - from shop ` + shopID + `
-  b.example.net - - from shop ` + shopID + `
-  c.example.net shop ` + shopID + ` waiting
-asks counters shop
-asks containers2
-writes
-say info c.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
-say warning a.example.net is no longer kept for this project: no environment serves it, and the project is at this server's limit of 2 domains
-say warning b.example.net is no longer kept for this project: no environment serves it, and the project is at this server's limit of 2 domains
-problems 0
+asks containers
+devopsy: c.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
+devopsy: warning: a.example.net is no longer kept for this project: no environment serves it, and the project is at this server's limit of 2 domains
+devopsy: warning: b.example.net is no longer kept for this project: no environment serves it, and the project is at this server's limit of 2 domains
 exit 0
 claims:
   a.example.net - - from shop ` + shopID + ` <=0
@@ -1081,22 +955,11 @@ claims:
   c.example.net shop ` + shopID + `
 --- 2
 asks dns a.example.net
-asks lock
-asks stamp
-asks counters shop
-writes
-say info a.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
+devopsy: a.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
 bump shop 0
-problems 0
 exit 1
---- 2 again
-asks lock
-asks stamp
-asks counters shop
-asks probe shop 0
-asks containers2
-writes
-problems 0
+(the door runs it again)
+asks containers
 exit 0
 claims:
   a.example.net blog ` + blogID + `
@@ -1108,7 +971,7 @@ claims:
 			},
 			want: `--- 1
 asks containers
-say error project shop would have 3 custom domains, and this server allows a project 2
+devopsy: error: project shop would have 3 custom domains, and this server allows a project 2
 problems 1
 exit 1
 claims:
@@ -1121,14 +984,8 @@ claims:
 			},
 			want: `--- 1
 asks dns x.example.net
-asks lock
-asks stamp
-asks counters blog
-asks probe blog 2
-asks containers2
-writes
-say info x.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
-problems 0
+asks containers
+devopsy: x.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
 exit 0
 claims:
   shop.example.net - - from blog ` + blogID + ` <=2
@@ -1140,13 +997,8 @@ claims:
 			},
 			want: `--- 1
 asks dns x.example.net
-asks lock
-asks stamp
-asks counters news
-asks containers2
-writes
-say info x.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
-problems 0
+asks containers
+devopsy: x.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
 exit 0
 claims:
   shop.example.net blog ` + blogID + ` waiting from news ` + newsID + ` <=7
@@ -1156,21 +1008,10 @@ claims:
 			{},
 		},
 			want: `--- 1
-asks lock
-asks stamp
-asks counters blog
-writes
 bump blog 2
-problems 0
 exit 1
---- 1 again
-asks lock
-asks stamp
-asks counters blog
-asks probe blog 2
-asks containers2
-writes
-problems 0
+(the door runs it again)
+asks containers
 exit 0
 claims:
   shop.example.net shop ` + shopID + `
@@ -1181,68 +1022,47 @@ claims:
 		},
 			want: `--- 1
 asks dns shop.example.net
-say error shop.example.net is not verified as this project's yet
+devopsy: error: shop.example.net is not verified as this project's yet
 problems 1
 exit 1
 claims:
   shop.example.net shop 0000000000000001 from blog 0000000000000002 <=1
 --- 2
 asks dns shop.example.net
-asks lock
-asks stamp
-asks containers2
-writes
-say info shop.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
-problems 0
+asks containers
+devopsy: shop.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
 exit 0
 claims:
   shop.example.net shop ` + shopID + `
-`},
-		{name: "the lock busy", file: shopFile, steps: []vetStep{
-			{dns: map[string]string{host: shopID}, busy: true},
-		},
-			want: `--- 1
-asks dns shop.example.net
-asks lock
-say error this server's check of domains is busy with other projects' work, and did not get its turn in 10 seconds
-problems 1
-exit 1
-claims:
 `},
 		{name: "DNS failing", file: siteFile("shop-prod", "a.example.net", "b.example.net"), steps: []vetStep{
 			{dns: map[string]string{"a.example.net": "timeout", "b.example.net": "servfail"}},
 		},
 			want: `--- 1
 asks dns a.example.net b.example.net
-say error a.example.net and b.example.net could not be verified for now: the server's DNS lookup failed
+devopsy: error: a.example.net and b.example.net could not be verified for now: the server's DNS lookup failed
 problems 1
 exit 1
 claims:
 `},
 		{name: "another project's container the label-shape check fails", claims: host + " shop " + shopID + " waiting\n", file: shopFile, steps: []vetStep{
-			{clear: []vetBox{{user: "devopsy-blog", compose: "blog-prod", name: "blog-prod-web-1", state: "running",
+			{containers: []vetBox{{user: "devopsy-blog", compose: "blog-prod", name: "blog-prod-web-1", state: "running",
 				labels: map[string]any{"traefik.enable": "true", "traefik.http.services.blog-prod_web.loadbalancer.server.url": "http://203.0.113.10/"}}}},
 		},
 			want: `--- 1
-asks lock
-asks stamp
-asks containers2
-say error shop.example.net cannot be verified for now: the server's admin has to look at another project's containers first
-admin
-problems 0
+asks containers
+devopsy: error: shop.example.net cannot be verified for now: the server's admin has to look at another project's containers first
 exit 2
 claims:
   shop.example.net shop ` + shopID + ` waiting
 `},
 		{name: "two projects swapping hosts", claims: "a.example.net shop " + shopID + " waiting\nb.example.net blog " + blogID + " waiting\n",
 			file: siteFile("shop-prod", "a.example.net"), steps: []vetStep{
-				{clear: []vetBox{box("blog", "blog-prod", "running", "a.example.net"), box("shop", "shop-prod", "running", "b.example.net")}},
+				{containers: []vetBox{box("blog", "blog-prod", "running", "a.example.net"), box("shop", "shop-prod", "running", "b.example.net")}},
 			},
 			want: `--- 1
-asks lock
-asks stamp
-asks containers2
-say error a.example.net and b.example.net are changing hands between this project and project blog, and each waits for the other
+asks containers
+devopsy: error: a.example.net and b.example.net are changing hands between this project and project blog, and each waits for the other
 problems 1
 exit 1
 claims:
@@ -1276,28 +1096,40 @@ done
 if [ -e "/answers/$n" ]; then cat "/answers/$n"; else printf '{"Status":3}'; fi
 `
 
-// doorRun is the door's part around lib/vet, as devopsy's door does it:
-// the file on stdin, the vet's bump lines honoured for live projects (the
-// counter made greater), and the vet run once more when it refused after
-// one; the last run's stdout and exit.
+// doorRun is the door's part around a vet, as devopsy's door does it:
+// the file on stdin, given to each run of the vet ($1); after each run,
+// its bump lines honoured for live projects, the counter under
+// DEVOPSY_DOOR_GENERATIONS made greater than the line's number; and the
+// vet run once more when it exited 1 after such a bump with only bump
+// and problems lines on stdout. The last run's stdout and exit, and in
+// DOOR_LOG, when set, each run's stdout and exit as it ends.
 const doorRun = `f=$(mktemp)
 cat >"$f"
-rc=0
-.devopsy/lib/vet <"$f" >"$f.out" || rc=$?
-bumped=false
-while read -r w p n; do
-  [ "$w" = bump ] && grep -q "^[^ ]* $p " "$DEVOPSY_DOOR_USERS" || continue
-  bumped=true
-  d=$DEVOPSY_DOOR_GENERATIONS/$p
-  mkdir -p "$d"
-  c=$(cat "$d/counter" 2>/dev/null || echo 0)
-  [ "$c" -gt "$n" ] || echo $((n + 1)) >"$d/counter"
-done <"$f.out"
-if [ "$bumped" = true ] && [ "$rc" = 1 ]; then
-  echo "(the door runs it again)" >&2
+again=false
+while :; do
   rc=0
-  .devopsy/lib/vet <"$f" >"$f.out" || rc=$?
-fi
+  "$1" <"$f" >"$f.out" || rc=$?
+  [ -z "${DOOR_LOG:-}" ] || { cat "$f.out"; echo "exit $rc"; } >>"$DOOR_LOG"
+  bumped=false
+  broken=false
+  while read -r w p n; do
+    case $w in
+      bump)
+        grep -q "^[^ ]* $p " "$DEVOPSY_DOOR_USERS" || continue
+        bumped=true
+        d=$DEVOPSY_DOOR_GENERATIONS/$p
+        mkdir -p "$d"
+        c=$(cat "$d/counter" 2>/dev/null || echo 0)
+        [ "$c" -gt "$n" ] || echo $((n + 1)) >"$d/counter"
+        ;;
+      problems) ;;
+      *) broken=true ;;
+    esac
+  done <"$f.out"
+  [ "$bumped" = true ] && [ "$again" = false ] && [ "$rc" = 1 ] && [ "$broken" = false ] || break
+  again=true
+  echo "(the door runs it again)" >&2
+done
 cat "$f.out"
 rm -f "$f" "$f.out"
 exit "$rc"
@@ -1354,7 +1186,7 @@ func TestVetDomains(t *testing.T) {
 	}
 	vet := func(what string, env map[string]string, stdin string, code int, stdout, said string) {
 		t.Helper()
-		out, got, c := h.run(dir, env, stdin, doorRun)
+		out, got, c := h.run(dir, env, stdin, doorRun, ".devopsy/lib/vet")
 		if c != code || out != stdout || said != "" && got != said {
 			t.Errorf("%s: exit %d, stdout %q, stderr:\n%s\nwant exit %d, stdout %q, stderr:\n%s", what, c, out, got, code, stdout, said)
 		}

@@ -21,15 +21,11 @@ func TestVetReviewPlainLabelBlocksNoOne(t *testing.T) {
 	cases := []vetCase{
 		{name: "another project's container with a non-ASCII key of no traefik.* label", claims: host + " shop " + shopID + " waiting\n",
 			file: siteFile("shop-prod", host), steps: []vetStep{
-				{clear: []vetBox{{user: "devopsy-blog", compose: "blog-prod", name: "blog-prod-app-1", state: "running",
+				{containers: []vetBox{{user: "devopsy-blog", compose: "blog-prod", name: "blog-prod-app-1", state: "running",
 					labels: map[string]any{"org.example.caf\u00e9": "x"}}}},
 			},
 			want: `--- 1
-asks lock
-asks stamp
-asks containers2
-writes
-problems 0
+asks containers
 exit 0
 claims:
   shop.example.net shop ` + shopID + `

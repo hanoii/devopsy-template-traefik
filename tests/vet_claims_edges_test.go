@@ -36,7 +36,7 @@ func TestVetWaitingOverLoweredLimit(t *testing.T) {
 		{name: "a waiting domain, the project over a lowered limit", claims: claims, file: siteFile("shop-prod", host),
 			steps: []vetStep{{cap: 2, containers: []vetBox{}}}},
 	})[0]
-	if strings.Contains(got, "jq failed") || !strings.Contains(got, "\nexit 0\n") {
+	if strings.Contains(got, "jq could not read the file") || !strings.Contains(got, "\nexit 0\n") {
 		t.Errorf("a waiting domain of a project over a lowered limit got no verdict of its own:\n%s", got)
 	}
 	if !strings.Contains(lastClaims(got), "  "+host+" shop "+shopID+"\n") {
