@@ -32,7 +32,7 @@
 # project's joinable networks, comma separated), id (the project's id,
 # empty for none), project, cap (PROXY_VET_HOSTS), resolver (the DNS
 # resolver's address), checkname (what it calls itself in what it
-# says), dnswait and lockwait (seconds), dnsrounds (how
+# says), rerun (1 in the door's rerun), dnswait and lockwait (seconds), dnsrounds (how
 # many times it asked for DNS), claims (mnt/claims as read for this
 # judgement: under the lock from phase locked on), disk (mnt/claims as it
 # is now), users (the live users, `user project id` lines), dns
@@ -382,6 +382,7 @@ def plural($n; $word): "\($n) \($word)\(if $n == 1 then "" else "s" end)";
 | ($a.lockwait // "10") as $lockwait
 | (($a.dnsrounds // "0") | tonumber) as $dnsrounds
 | ($a.phase // "look") as $phase
+| (($a.rerun // "") == "1") as $rerun
 | (($a.users // "") | parseusers) as $users
 | (($a.claims // "") | parseclaims) as $claims0
 | ($a.disk // "") as $disk
@@ -550,13 +551,14 @@ else
   # prints on any exit, then the claims written, what it says and its
   # kind. A run that asks a bump for a line the project waits on (bumps)
   # asks to be run again and says only what it did, the info and warning
-  # lines: the door runs it again, and that run says the rest. A
+  # lines: the door runs it again, and that run says the rest, never
+  # asking it again (rerun), so a refusal always says why. A
   # tombstone's bump (drains) asks for no run. A refusal whose problems
   # are all for now is one for now, and any of the project's makes it the
   # project's, the count all of them.
   def verdict($v):
     ($v.bumps // []) as $bumps | ($v.drains // []) as $drains | ($v.msgs // []) as $msgs | ($v.admin // false) as $admin
-    | (($bumps | length) > 0 and ($admin | not)) as $again
+    | (($bumps | length) > 0 and ($admin | not) and ($rerun | not)) as $again
     | [$msgs[] | select(.level == "error" and (.foradmin | not))] as $errs
     | (($bumps + $drains) | unique | .[] | "bump \(.p) \(.e)"),
       (if $v.write != null then "write_claims " + ($v.write | @sh) else empty end),
@@ -819,13 +821,15 @@ else
                           blocked: (if (.from | length) == 0 then [$b[] | select(.bad | not)] else [] end),
                           bad: ((.from | length) == 0 and any($b[]; .bad))}
                        | .swaps = (if (.blocked | length) > 0 then swaps($h) else [] end)
-                       | if (.pending | length) > 0 then {host, pending}
-                         elif (.held | length) > 0 then {host, held}
+                       # A bump still to come asks the door's rerun, else
+                       # it waits as a start held.
+                       | if (.pending | length) > 0 and ($rerun | not) then {host, pending, ask: true}
+                         elif (.pending | length) > 0 or (.held | length) > 0 then {host, pending, held: ((.held + [.pending[] | .p]) | unique)}
                          else {host} + (if (.blocked | length) > 0 then {blocked, swaps} else {} end) + (if .bad then {bad: true} else {} end)
                          end] as $reasons
                     | ($final | claimstext) as $text
                     | verdict({write: (if $text != $disk then $text else null end),
-                        msgs: ($labelmsgs + messages($p; [$reasons[] | select(.pending | not)]; $pl.drops; true)),
+                        msgs: ($labelmsgs + messages($p; [$reasons[] | select(.ask | not)]; $pl.drops; true)),
                         bumps: ([$reasons[] | .pending[]? | {p, e}] | unique),
                         drains: $drains,
                         admin: any($reasons[]; .bad)})

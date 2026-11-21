@@ -24,7 +24,9 @@
 # missing, mnt/vet unreadable, a jq that fails), after saying why; 3
 # refuses for now, after saying why (a DNS lookup that failed, another
 # project's command still running), or, printing `again`, asks the door
-# to run it again once it bumped the generations a waiting domain needs.
+# to run it again once it bumped the generations a waiting domain needs,
+# never in the door's rerun (DEVOPSY_DOOR_RERUN=1), which says why it
+# refuses.
 # Its stdout carries `bump <project> <n>`, `again` and `problems <n>`
 # lines and nothing else: every tool's output goes elsewhere.
 #
@@ -194,6 +196,7 @@ judge() {
   jq -r -f "$lib/vet.jq" --arg phase "$phase" --arg base "$base" --arg entrypoints "$entrypoints" --arg resolvers "$resolvers" \
     --arg joinable "${DEVOPSY_DOOR_JOINABLE:-}" --arg id "$id" --arg project "${DEVOPSY_DOOR_PROJECT:-}" --arg cap "$cap" \
     --arg resolver "$doh_resolver" --arg dnswait "$dnswait" --arg lockwait "$lockwait" --arg dnsrounds "$rounds" --arg checkname "$checkname" \
+    --arg rerun "${DEVOPSY_DOOR_RERUN:-}" \
     "$@" <"$t/file" 2>"$t/jqerr"
 }
 

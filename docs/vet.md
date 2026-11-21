@@ -220,6 +220,9 @@ devopsy: | rename it in every label that holds it, for example traefik.http.rout
 devopsy: error: refused by this server's check of the project's traefik.* labels: 1 problem, above, so nothing would start
 ```
 
+When a domain changes hands, the vet may ask the door to run it once
+more at once, and that second run says why it refuses, if it does.
+
 A message about a label starts with its compose service (`service web:`)
 and names the label's key, which is what to look for in the compose
 file; its fix names the label to write, the name filled in. Names from a

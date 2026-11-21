@@ -30,6 +30,7 @@
 - Count for the cap the file's hosts and the project's claims its other compose names' containers serve, refuse before any DNS lookup a file whose new hosts take it past the cap, and drop to tombstones naming the project the claims neither counts whenever its claims after the plan are past the cap, a cap lowered since included.
 - Name another project, its environments and containers only once the asker's record verifies the host.
 - Say what a run did (info, warnings) only once written, and in a run that asks to be run again nothing else: the door runs it again, and that run says the rest.
+- Never ask to be run again in the door's rerun (`DEVOPSY_DOOR_RERUN=1`), which says its errors and ends with `fornow` or `problems` as they are, a bump still to come said as a command of that project's begun before: the door runs a vet again once only, and a refusal that says nothing leaves the project user with no reason.
 - Give `domains claims` (`lib/vet --claims`) and `check` (`lib/vet --failing`, `warn_unvetted`) the same jq as a start, the containers by their user: the live users are the door's.
 
 ## Its program

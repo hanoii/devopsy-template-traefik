@@ -473,6 +473,7 @@ type vetStep struct {
 	containers []vetBox // the door's containers (ps -a)
 	held       []string // "<project> <n>": a start holds generation n
 	lockClaims *string  // mnt/claims as another vet writes it while this one asks DNS
+	rerun      bool     // the door's rerun (DEVOPSY_DOOR_RERUN=1), its one run
 	sayFails   bool     // lib/vet's stderr is /dev/full, so devopsy --say fails
 	// dockerFails: docker's ps or inspect, after its output, exits 1 with
 	// this on stderr.
@@ -605,9 +606,11 @@ while [ -e "$c/$k/env" ]; do
   echo "--- $k" >>"$log"
   err=$log
   [ ! -e "$s/sayfails" ] || err=/dev/full
+  rerun=
+  [ ! -e "$s/rerun" ] || rerun=1
   DEVOPSY_DOOR_PROJECT=$project DEVOPSY_DOOR_PROJECT_ID=$id DEVOPSY_DOOR_JOINABLE=$joinable \
     DEVOPSY_DOOR_USERS=$c/users DEVOPSY_DOOR_GENERATIONS=$c/gens \
-    FAKE_STEP=$s FAKE_LOG=$log FAKE_CLAIMS=$p/mnt/claims DOOR_LOG=$log \
+    FAKE_STEP=$s FAKE_LOG=$log FAKE_CLAIMS=$p/mnt/claims DOOR_LOG=$log DOOR_RERUN=$rerun \
     sh "$c/../door.sh" "$p/lib/vet" <"$file" >/dev/null 2>>"$err" || true
   for pid in $pids; do { kill "$pid" && wait "$pid"; } 2>/dev/null || true; done
   echo "claims:" >>"$log"
@@ -713,6 +716,9 @@ func runVetCases(t *testing.T, h host, cases []vetCase) []string {
 			}
 			if s.sayFails {
 				put(n+"sayfails", nil)
+			}
+			if s.rerun {
+				put(n+"rerun", nil)
 			}
 			for cmd, said := range s.dockerFails {
 				put(n+"fails."+cmd, []byte(said))
@@ -1132,6 +1138,18 @@ exit 0
 claims:
   shop.example.net shop ` + shopID + `
 `},
+		// The door's rerun never asks for another: a domain still waiting
+		// on a bump the door has yet to make is refused for now, saying why.
+		{name: "the door's rerun, a bump still to come", claims: host + " shop " + shopID + " waiting from blog " + blogID + "\n", counters: "blog 2\n", file: shopFile, steps: []vetStep{
+			{rerun: true},
+		},
+			want: `--- 1
+devopsy: error: shop.example.net cannot go live here yet: project blog is in the middle of a command begun before the domain became this project's
+bump blog 2
+exit 3
+claims:
+  shop.example.net shop ` + shopID + ` waiting from blog ` + blogID + ` <=2
+`},
 		{name: "a counter of 18 digits, as the door writes one", claims: host + " shop " + shopID + " waiting from blog " + blogID + "\n", counters: "blog 999999999999999998\n", file: shopFile, steps: []vetStep{
 			{},
 		},
@@ -1425,16 +1443,22 @@ func TestVetLookupDeadline(t *testing.T) {
 // the file on stdin, given to each run of the vet ($1); after each run,
 // its bump lines honoured for live projects, the counter under
 // DEVOPSY_DOOR_GENERATIONS made greater than the line's number; and the
-// vet run once more when it printed an again line, whatever its exit,
-// with only bump, again and problems lines on stdout, an again in that
-// rerun asking nothing more. The last run's stdout and exit, and in
-// DOOR_LOG, when set, each run's stdout and exit as it ends.
+// vet run once more, with DEVOPSY_DOOR_RERUN=1, when it printed an again
+// line, whatever its exit, with only bump, again and problems lines on
+// stdout, an again in that rerun asking nothing more. The last run's
+// stdout and exit, and in DOOR_LOG, when set, each run's stdout and exit
+// as it ends. DOOR_RERUN set makes the first run that rerun.
 const doorRun = `f=$(mktemp)
 cat >"$f"
 rerun=false
+[ -z "${DOOR_RERUN:-}" ] || rerun=true
 while :; do
   rc=0
-  "$1" <"$f" >"$f.out" || rc=$?
+  if [ "$rerun" = true ]; then
+    DEVOPSY_DOOR_RERUN=1 "$1" <"$f" >"$f.out" || rc=$?
+  else
+    "$1" <"$f" >"$f.out" || rc=$?
+  fi
   [ -z "${DOOR_LOG:-}" ] || { cat "$f.out"; echo "exit $rc"; } >>"$DOOR_LOG"
   again=false
   broken=false
