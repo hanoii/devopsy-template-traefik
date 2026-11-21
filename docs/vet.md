@@ -23,6 +23,13 @@ of Traefik refuses before anything changes when either is missing (its
 `check`). It looks up DNS records in a container of Traefik's `curl`
 image, which every release of Traefik pulls.
 
+A custom domain is verified by its project's id, and a project user made
+before devopsy gave project users ids has none: before setting the vet,
+run `--project-users add` again on the server for each such project,
+which gives it one (`devopsy --project-users` lists each project's id).
+Without an id, every start of a file with a custom domain is refused,
+for the server's admin to fix.
+
 Set it only once every project user's environments run on names of the
 form below, `<compose name>_<word>`, as the devopsy site templates (whoami,
 drupal11, registry) write them, and every project with a custom domain
