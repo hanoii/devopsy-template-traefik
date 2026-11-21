@@ -17,14 +17,19 @@ rule that means the same thing written another way is refused too.
 
 ## Setting it up
 
-The vet runs on the host, with the host's `jq`. devopsy-server installs
-`jq` and `flock`; on a server with project users, a release of Traefik
-refuses before anything changes when either is missing (its `check`).
+The vet runs on the host, with the host's `jq` and `flock`.
+devopsy-server installs both; on a server with project users, a release
+of Traefik refuses before anything changes when either is missing (its
+`check`). It looks up DNS records in a container of Traefik's `curl`
+image, which every release of Traefik pulls.
 
 Set it only once every project user's environments run on names of the
 form below, `<compose name>_<word>`, as the devopsy site templates (whoami,
-drupal11, registry) write them: from then on, the door refuses any start
-whose labels the vet refuses. In the deploy user's
+drupal11, registry) write them, and every project with a custom domain
+has published its record ([Custom domains](#custom-domains)), at a time
+when no project user's command is starting containers: from then on, the
+door refuses any start whose labels the vet refuses, and a start begun
+before is never checked. In the deploy user's
 `~/.config/devopsy/config.yaml`, name the script in Traefik's current
 release, under the server's release root (the deploy user's home unless
 `releases: root` says otherwise):
@@ -108,11 +113,86 @@ one address, `shop-prod.vm1.example.com`, and no other: the base itself
 and every other name under it are refused. A name of that form is that
 environment's, so the admin serves none of them from a site of their own.
 
-Any other name is a custom domain. A custom domain is served once a DNS
-TXT record shows that the project controls it: `_devopsy.<domain>`,
-holding the project's id (16 hexadecimal digits, `DEVOPSY_PROJECT_ID` in
-the project's `devopsy --env`). One record covers one name, never the
-names under it, and it stays as long as the site uses the domain.
+Any other name is a custom domain ([Custom domains](#custom-domains)).
+
+## Custom domains
+
+A custom domain is served once a DNS TXT record shows that the project
+controls it:
+
+```
+name:  _devopsy.shop.com
+type:  TXT
+value: 5f3a9c1e7d2b4a60
+```
+
+The value is the project's id, 16 hexadecimal digits, which devopsy
+gives each project user (`DEVOPSY_PROJECT_ID` in the project's `devopsy
+--env`, and `--project-users` on the server). One record covers one name,
+never the names under it: `shop.com` and `www.shop.com` each need one.
+The record stays as long as the site uses the domain.
+
+The vet looks the record up the first time an environment of the project
+serves the domain, from the server, over DNS over HTTPS to 1.1.1.1, so a
+record just added is seen once it is published, and gives up after 20
+seconds. Then it records that the domain is the project's, in
+`mnt/claims`, and later starts read that record and ask DNS nothing: a
+DNS outage refuses no start of a domain already verified. Every
+environment of the project may serve its domains.
+
+A domain goes live for a project only once no container of another
+project user's is set to serve it, running or stopped: until then, the
+project's starts are refused, the refusal naming those containers.
+
+### Moving a domain
+
+Whoever controls a domain's DNS decides which project serves it. To move
+a domain from one project user to another, set its record to the new
+project's id, replacing the old value. At the new project's next start
+or release the domain becomes its own, and from then on:
+
+- every start of the old project's from a compose file that serves the
+  domain is refused, a release, a rollback or a one-off command of a
+  service that does not serve it included, while its running site goes
+  on serving the domain;
+- the new project's starts are refused until the old project has
+  released without the domain and removed its stopped containers that
+  still name it, and until any command of the old project's begun before
+  the move has ended.
+
+The new project then needs nothing more: its next start or release
+serves the domain. Setting the record back to the old project's id
+moves the domain back the same way. Two projects swapping domains each
+release once with neither, then add the domain they gained.
+
+When the old project never releases again, the server's admin takes its
+containers down as the deploy user (`docker compose -p <compose name>
+down`), and the new project's next start passes.
+
+### The limit
+
+A project holds at most `PROXY_VET_HOSTS` custom domains (20 unless set),
+counted across its environments. At a start, the domains counted are
+those of the compose file it judges, and those that the project's other
+environments' containers serve. A compose file that would take the
+project past the limit is refused before any DNS lookup. When a new
+domain would take the project past it, the project's domains that none
+of these serve are let go, with a warning: they are verified again by
+their record the next time an environment uses them.
+
+### What the server's admin sees
+
+`domains claims` lists each project user's custom domain, the project it
+is recorded for, and the containers set to serve it, then the project
+users' containers whose labels the vet does not take ([Domains](domains.md#project-users-domains)).
+The vet holds such a container as serving every domain, so no project's
+new domain goes live while one exists: Traefik's `check` warns of them
+at every release.
+
+No command removes a recorded domain. `mnt/claims` is the vet's alone;
+deleting it while no project user's command is starting containers
+resets it safely, and each project verifies its domains again by their
+records.
 
 ## What a refusal says
 
@@ -140,7 +220,15 @@ them.
 A message about a custom domain starts with the domain and gives the
 record to create. The values of `basicauth.users` are never shown.
 
-What only the server's admin can fix (no `jq` on the host, `mnt/vet/`
-unreadable, a project with no id yet) is said for the admin, followed by
-devopsy's code for the project user to pass on
+A message about a domain another project uses names that project only
+once this project's record verifies the domain. A refusal that is only
+for now (a DNS lookup that failed, another project's command still
+running, the check busy with other projects) says so, and trying again
+does no harm.
+
+What only the server's admin can fix (no `jq` or `flock` on the host,
+`mnt/vet/` unreadable, a project with no id yet, Traefik's `curl` image
+missing, another project's container whose labels the vet does not take)
+is said for the admin, followed by devopsy's code for the project user to
+pass on
 ([W0011](https://github.com/hanoii/devopsy-cli/blob/main/docs/codes.md#w0011-and-w0012)).

@@ -1,6 +1,6 @@
 # Vet
 
-`lib/vet`, the check of a project user's `traefik.*` labels that devopsy's door runs (`door: vets:`, devopsy-cli's docs/project-users.md) on the project's rendered compose file before a start and before a release goes live: what it takes, its messages, its exit and its settings. Code: `lib/vet`, `lib/vet.jq`, `vet_settings` and `check_vet_tools` in `lib/common.sh`; tests `tests/vet_test.go`, `tests/testdata/vet/`.
+`lib/vet`, the check of a project user's `traefik.*` labels and custom domains that devopsy's door runs (`door: vets:`, devopsy-cli's docs/project-users.md) on the project's rendered compose file before a start and before a release goes live: what it takes, the TXT records and `mnt/claims`, the door's generations, its messages, its exit and its settings. Code: `lib/vet`, `lib/vet.jq`, `lib/doh`, `vet_settings`, `check_vet_tools` and `warn_unvetted` in `lib/common.sh`, `domains claims` in `commands/domains`; tests `tests/vet_test.go`, `tests/testdata/vet/`.
 
 ## What it takes
 
@@ -11,15 +11,34 @@
 - Take the compose name from the file's `name`, never from `COMPOSE_PROJECT_NAME` or the door's project: labels rendered under another name are refused.
 - Refuse a label key holding a control character or a byte that is not ASCII, whatever its prefix: the door's prefix match folds case with Go's `strings.ToLower` (U+212A to `k`), which jq's `ascii_downcase` does not, so such a key would pass unchecked.
 - Undouble `$$` before matching: the vet reads the file as compose's `config` wrote it.
-- Take a host under the base domain only as the environment's address, `<compose name>.<base domain>`, and refuse every other custom domain as not verified yet.
+- Take a host under the base domain only as the environment's address, `<compose name>.<base domain>`, and any other host only as a custom domain of the project's (below).
 - Keep the site templates' labels passing (`TestVetLabels`, on their rendered files): narrowing what the vet takes refuses a project's next start, so it is a breaking change of Traefik's, released only once every project user has released past it.
+
+## Custom domains
+
+- Take a custom domain for a project on the TXT record at `_devopsy.<host>` holding the project's id as one single-string value (type 16 answers alone), and move one another live project holds only when the record holds the asker's id and not the holder's.
+- Ask DNS over HTTPS (`lib/doh`), never the host's resolver, in one `docker run --rm` of the curl image `mnt/vet/` names for all the file's hosts under one deadline (`dnswait`), as Traefik's rules run a container (the environment's uid from `mnt/vet/uid`, `--read-only`, `--cap-drop ALL`, `no-new-privileges`, `--network bridge`) and `--pull never`, a missing image said as the admin's: the host's resolver caches a missing record.
+- Ask DNS only for a host not yet the project's, and Docker only for a line `waiting` or a cap to judge: a start of verified domains is jq alone, and a DNS outage refuses none.
+- Keep `mnt/claims` to `host project id [waiting] [from <project> <id> [<=n]]...` lines, a tombstone `host - - from ...`, replaced whole by rename (`umask 077`) under `mnt/claims.lock` (`flock -w`, `lockwait`, its wait said), never held across a DNS lookup, the live users and the file read again under it: two starts proving one host, or two environments under the cap, would both pass on what they read before.
+- Read a line whose `project id` is no live user's as no claim, dropped at a write, or a tombstone of its live entries; a re-added project has another id.
+- Append a move's or a drop's `from` entry unstamped and write it before reading that project's counter, then stamp it `<=` the counter, and stamp every unstamped entry at any write: a start that read the old line took its generation before the write.
+- Keep `from` append-only, an entry pruned once drained, once its pair is no live user's, or when it names its line's holder.
+- Drain an entry only once its project's counter is past its number and no start holds a lock file up to it, probed then alone (a start never takes such a file), under the project's mutex, on a descriptor the vet opens, never creating a file under `DEVOPSY_DOOR_GENERATIONS`; bump a counter not past it, for the project's own waiting lines alone.
+- Clear a `waiting` line once its entries are drained and then no container of another door project (`ps -a`, `devopsy.door` mapped through the live users, one of no live user included) serves the host, a container failing the label-shape check serving every host and said as the admin's.
+- Judge the label shapes of a container as `labelproblems` with `shape` (no setting read, no `$$` undoubled): a changed setting must block nobody.
+- Count for the cap the file's hosts and the project's claims its other compose names' containers serve, refuse before any DNS lookup a file past it, and drop to tombstones naming the project the claims neither counts.
+- Name another project, its environments and containers only once the asker's record verifies the host.
+- Say what a run did (info, warnings) only once written, and in a run that bumps nothing else: the door runs it again, and that run says the rest.
+- Give `domains claims` (`lib/vet --claims`) and `check` (`lib/vet --failing`, `warn_unvetted`) the same jq as a start, the containers by their user: the live users are the door's.
 
 ## Its program
 
 - Pass every value to jq through `--arg`, never spliced into the program.
 - Keep `lib/vet.jq` to jq 1.6, Debian 12's, and test it on 1.6 and the latest: devopsy-server installs the distribution's jq.
-- Write `lib/vet.jq`'s verdict as a script of `say`, `admin` and a last `problems <n>`, words quoted by `@sh`, for `lib/vet` to evaluate, and refuse as the admin's a jq that fails or prints nothing: sh has no pipefail, and a jq failing in a pipe would read as a file with no labels.
-- Exit 0 to allow, 1 for a refusal of the project's with one `problems <n>` line on stdout, and 2 for one of the admin's with nothing on stdout: the door reads stdout strictly and takes any other line for a broken vet.
+- Keep every decision in `lib/vet.jq`, which reads and writes nothing: it asks for each thing it needs (`next ...`, its arguments optional through `$ARGS.named`) and `lib/vet` runs it again with it, in phases, so the claims' logic is tested on jq alone (`TestVetClaims`, through `vetDriver`, which answers as `lib/vet` does).
+- Write `lib/vet.jq`'s verdict as a script of `write_claims`, `say`, `bump`, `admin` and a last `problems <n>`, words quoted by `@sh`, for `lib/vet` to evaluate, and refuse as the admin's a jq that fails or prints nothing: sh has no pipefail, and a jq failing in a pipe would read as a file with no labels.
+- Exit 0 to allow, 1 for a refusal of the project's with one `problems <n>` line on stdout or for a run that bumped, and 2 for one of the admin's, the `bump <project> <n>` lines on stdout on any exit and nothing else there: the door reads stdout strictly and takes any other line for a broken vet.
+- Refuse as the admin's custom domains without `DEVOPSY_DOOR_PROJECT`, `DEVOPSY_DOOR_PROJECT_ID`, `DEVOPSY_DOOR_USERS` or `DEVOPSY_DOOR_GENERATIONS`, a list of users of no form or lacking the project's pair, and a `mnt/claims` it cannot read: an empty list would drop every claim.
 - Set the vet's own `PATH` and `LC_ALL=C`, and list its host tools in `lib/vet` alone, which `check_vet_tools` asks (`lib/vet --tools`): the door's environment is the deploy user's.
 - Resolve the vet's directory once (`cd -P`) and read `mnt/vet/` beside it: one run reads one release's program and settings, and a rollback of Traefik rolls the vet back.
 - Read the server's settings from `mnt/vet/`, which `vet_settings` writes at each `deploy`, never from `.env`: `.env` may hold a change not yet deployed.
@@ -30,5 +49,6 @@
 - Say everything through `devopsy --say`, laid out as `report` lays out devopsy's own lines (details, then the fix, then hints), a command only as a remedy's.
 - Escape every value of the file a message shows and cut it at 200 characters (`shown`), and never show `basicauth.users`'s value: a line break in a value would make lines of its own, and a hash is a secret.
 - Start a label's message with its compose service (`service web:`) and a custom domain's with the domain, name the label key in full with the name filled in, and name the templates' setting where they set it (`PROXY_DOMAINS`, `${COMPOSE_PROJECT_NAME}`): a template's user never wrote the label.
-- Say one message per problem, the labels of one problem in it, in the file's order of services, then custom domains: the door counts them from `problems`.
+- Say one message per problem, the labels of one problem in it, in the file's order of services, then custom domains, then what is only for now: the door counts them from `problems`.
+- Say a custom domain's record as name, type and value on lines of their own, with the `dig` against `lib/doh`'s resolver as a hint, and a value found that is not the project's as a detail: it is public.
 - Never say claim, vet, door, holder, judge, shape, start as a noun, prove or proof, nor routes for what a site does (serves): a project user knows its compose file and its domains, not this check.

@@ -5,7 +5,8 @@
 # 600: the deploy user running these scripts cannot read them. Anything
 # touching them runs in a container as that uid (in_traefik).
 # jq comes from the jq service, so the host needs neither jq nor curl;
-# only lib/vet, which sources nothing here, runs the host's jq.
+# only lib/vet, which sources nothing here, runs the host's jq (and
+# check_vet_tools and domains claims, through it).
 
 dir=${DEVOPSY_PROJECT_DIR:?run through devopsy}
 
@@ -103,6 +104,17 @@ check_vet_tools() {
   done
 }
 
+# warn_unvetted: on a server with project users, each of their containers
+# whose labels fail lib/vet's label-shape check (lib/vet --failing): the
+# vet holds one as serving every host, so until it is released again or
+# removed, no project user's new custom domain goes live.
+warn_unvetted() {
+  getent group devopsy-projects >/dev/null 2>&1 || return 0
+  _failing=$("$dir/lib/vet" --failing) || die "could not list the project users' containers lib/vet does not take"
+  [ -n "$_failing" ] || return 0
+  warn "warning: these project users' containers have Traefik labels lib/vet does not take, so no project user's new custom domain goes live until each is released again or removed:"
+  printf '%s\n' "$_failing" | sed 's/^/  /' >&2
+}
 
 # vet_settings: what lib/vet reads, in mnt/vet/, a file a setting, one
 # value a line: the base domain (empty: none), the entrypoints and the

@@ -1,8 +1,10 @@
 # Domains
 
-`devopsy domains`: for each host Traefik routes, its DNS, certificate and next step, checked from the server. Code: `commands/domains`, `lib/facts` (what Traefik knows about hosts, as JSON), `lib/domains/` (the report's jq filters, `report.jq` and `text.jq`, files so the tests run them alone).
+`devopsy domains`: for each host Traefik routes, its DNS, certificate and next step, checked from the server; `domains claims`, the project users' custom domains. Code: `commands/domains`, `lib/facts` (what Traefik knows about hosts, as JSON), `lib/domains/` (the report's jq filters, `report.jq` and `text.jq`, files so the tests run them alone), `lib/doh` (DNS over HTTPS, shared with `lib/vet`).
 
-- `domains` checks from the server: DNS over HTTPS to 1.1.1.1, TLS to the server's own public IP, and a request through what DNS returns, all in the `curl` service.
+- `domains` checks from the server: DNS over HTTPS (`lib/doh`, 1.1.1.1), TLS to the server's own public IP, and a request through what DNS returns, all in the `curl` service.
+- `doh_resolver` in `lib/doh` is the one resolver `domains` and `lib/vet` ask and name: a check and its hint must agree on what they ask.
+- `domains claims` is `lib/vet --claims`, the vet's own reading of `mnt/claims` and the door's containers (`internals/vet.md`).
 - For the outside view it prints the `devopsy --probe` line to run, since a server never drives the operator's devopsy.
 - The public IP is `PROXY_PUBLIC_IP`, else 1.1.1.1's `/cdn-cgi/trace`, since behind NAT the default route's address is private.
 - A certificate's validity comes from the verified handshake's verbose line.

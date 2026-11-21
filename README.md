@@ -32,7 +32,8 @@ project on it, with automatic Let's Encrypt certificates. It is run with
   of their labels.
 - On a server with devopsy's project users, `lib/vet` checks each
   project's `traefik.*` labels before its containers start, so a project
-  routes only its own names (docs/vet.md).
+  routes only its own names and the custom domains its DNS records show
+  it controls (docs/vet.md).
 
 ## Using this template
 
@@ -204,7 +205,8 @@ Projects that do not trust each other belong on separate servers.
 - [Behind a Cloudflare Tunnel](docs/tunnel.md).
 - [Stopped sites](docs/hold.md): holding visitors through a site's stops.
 - [Project users' labels](docs/vet.md): what a project user's labels may
-  set, what a refusal says, and setting up the check.
+  set, custom domains and their records, what a refusal says, and setting
+  up the check.
 
 ## License
 

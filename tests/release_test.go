@@ -18,7 +18,7 @@ const target = "@devopsy@localhost:prod"
 // release does. check refuses a setting before the switch, the previous
 // release staying current; mnt's entries go to Traefik's user on every
 // release; the vet runs from the current release, as the admin names it,
-// on the settings its deploy wrote; the proxy role is the host's one; a site's import gets the
+// on the settings its deploy wrote, the curl image it names fetched; the proxy role is the host's one; a site's import gets the
 // base domain Traefik exports; --reload applies a changed setting.
 func TestRelease(t *testing.T) {
 	h, dir := project(t, "traefik", nil)
@@ -35,6 +35,11 @@ func TestRelease(t *testing.T) {
 	}
 	if out, said, code := h.run("/", map[string]string{"DEVOPSY_DOOR_JOINABLE": "traefik"}, string(whoami), base+"/current/.devopsy/lib/vet"); code != 0 || out != "" {
 		t.Errorf("the vet of the release: exit %d, stdout %q, stderr:\n%s", code, out, said)
+	}
+	// The image the vet's DNS runs in (the tools profile's curl), which it
+	// never pulls, is on the host: the release fetched it.
+	if out, err := h.shErr(base, nil, `docker image inspect --format x "$(cat shared/mnt/vet/curl-image)"`); err != nil {
+		t.Errorf("the vet's curl image after a release: %v: %s", err, out)
 	}
 
 	// mnt's entries are Traefik's user's; a file put there by hand (as

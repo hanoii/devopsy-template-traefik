@@ -4,9 +4,11 @@
 # a setting Traefik would take without a word (a resolver name from before,
 # an unknown one) refuses the release and nothing live changes. deploy
 # runs the same checks. First, on a server with project users, the host's
-# tools their labels' check needs (check_vet_tools).
+# tools their labels' check needs (check_vet_tools); last, their
+# containers that check does not take, a warning (warn_unvetted).
 set -eu
 . "$DEVOPSY_PROJECT_DIR/lib/common.sh"
 check_vet_tools
 check_settings
+warn_unvetted
 echo "check: settings fine" >&2
