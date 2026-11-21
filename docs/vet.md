@@ -232,8 +232,10 @@ record to create. The values of `basicauth.users` are never shown.
 A message about a domain another project uses names that project only
 once this project's record verifies the domain. A refusal that is only
 for now (a DNS lookup that failed, another project's command still
-running, the check busy with other projects) says so, and trying again
-does no harm.
+running or its containers still serving the domain, the check busy
+with other projects) says so, and the door's
+last line then says to try again instead of counting problems: trying
+again does no harm.
 
 What only the server's admin can fix (no `jq` or `flock` on the host,
 `mnt/vet/` unreadable, a project with no id yet, Traefik's `curl` image

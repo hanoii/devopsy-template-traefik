@@ -819,19 +819,18 @@ claims:
 asks dns shop.example.net
 devopsy: shop.example.net is now this project's, taken over from project blog
 bump blog 0
-exit 1
+again
+exit 3
 (the door runs it again)
 asks containers
 devopsy: error: shop.example.net cannot go live here yet: project blog's containers are still set to serve it
-problems 1
-exit 1
+exit 3
 claims:
   shop.example.net shop ` + shopID + ` waiting
 --- 2
 asks containers
 devopsy: error: shop.example.net cannot go live here yet: project blog's containers are still set to serve it
-problems 1
-exit 1
+exit 3
 claims:
   shop.example.net shop ` + shopID + ` waiting
 --- 3
@@ -877,7 +876,8 @@ claims:
 asks dns shop.example.net
 devopsy: shop.example.net is now this project's, taken over from project shop
 bump shop 0
-exit 1
+again
+exit 3
 (the door runs it again)
 asks containers
 exit 0
@@ -903,11 +903,11 @@ claims:
 asks dns shop.example.net
 devopsy: shop.example.net is now this project's, taken over from project blog
 bump blog 3
-exit 1
+again
+exit 3
 (the door runs it again)
 devopsy: error: shop.example.net cannot go live here yet: project blog is in the middle of a command begun before the domain became this project's
-problems 1
-exit 1
+exit 3
 claims:
   shop.example.net shop ` + shopID + ` waiting from blog ` + blogID + ` <=3
 --- 2
@@ -926,7 +926,8 @@ devopsy: a.example.net is now this project's, taken over from project blog
 devopsy: b.example.net is now this project's, taken over from project news
 bump blog 0
 bump news 0
-exit 1
+again
+exit 3
 (the door runs it again)
 asks containers
 exit 0
@@ -942,11 +943,11 @@ claims:
 asks dns shop.example.net
 devopsy: shop.example.net is now this project's, taken over from project shop
 bump shop 0
-exit 1
+again
+exit 3
 (the door runs it again)
 devopsy: error: shop.example.net cannot go live here yet: project blog is in the middle of a command begun before the domain became this project's
-problems 1
-exit 1
+exit 3
 claims:
   shop.example.net news ` + newsID + ` waiting from blog ` + blogID + ` <=3
 --- 2
@@ -978,8 +979,7 @@ claims:
 asks dns a.example.net
 devopsy: a.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
 devopsy: error: a.example.net cannot go live here yet: project shop is in the middle of a command begun before the domain became this project's
-problems 1
-exit 1
+exit 3
 claims:
   a.example.net blog ` + blogID + ` waiting from shop ` + shopID + ` <=0
   b.example.net - - from shop ` + shopID + ` <=0
@@ -1096,7 +1096,8 @@ claims:
 		},
 			want: `--- 1
 bump blog 2
-exit 1
+again
+exit 3
 (the door runs it again)
 asks containers
 exit 0
@@ -1108,7 +1109,8 @@ claims:
 		},
 			want: `--- 1
 bump blog 999999999999999998
-exit 1
+again
+exit 3
 (the door runs it again)
 asks containers
 exit 0
@@ -1134,14 +1136,29 @@ exit 0
 claims:
   shop.example.net shop ` + shopID + `
 `},
+		{name: "a tombstone's bump in a refusal of the project's, which asks no rerun", claims: "t.example.net - - from blog " + blogID + " <=2\n", counters: "blog 2\n",
+			file: siteFile("shop-prod", "a.example.net", "b.example.net"), steps: []vetStep{
+				{dns: map[string]string{"a.example.net": shopID}},
+			},
+			want: `--- 1
+asks dns a.example.net b.example.net
+asks containers
+devopsy: a.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
+devopsy: error: b.example.net is not verified as this project's yet
+bump blog 2
+problems 1
+exit 1
+claims:
+  a.example.net shop ` + shopID + `
+  t.example.net - - from blog ` + blogID + ` <=2
+`},
 		{name: "DNS failing", file: siteFile("shop-prod", "a.example.net", "b.example.net"), steps: []vetStep{
 			{dns: map[string]string{"a.example.net": "timeout", "b.example.net": "servfail"}},
 		},
 			want: `--- 1
 asks dns a.example.net b.example.net
 devopsy: error: a.example.net and b.example.net could not be verified for now: the server's DNS lookup failed
-problems 1
-exit 1
+exit 3
 claims:
 `},
 		{name: "another project's container the label-shape check fails", claims: host + " shop " + shopID + " waiting\n", file: shopFile, steps: []vetStep{
@@ -1345,9 +1362,9 @@ exit "$rc"`, image)
 func TestVetLookupDeadline(t *testing.T) {
 	h, dir, env, file, image := slowLookup(t, "vetdeadline")
 	out, said, code := h.run(dir, env, file, `.devopsy/lib/vet`)
-	if first, _, _ := strings.Cut(said, "\n"); code != 1 || out != "problems 1\n" ||
+	if first, _, _ := strings.Cut(said, "\n"); code != 3 || out != "" ||
 		first != "devopsy: error: slow.example.net could not be verified for now: the server's DNS lookup failed" {
-		t.Errorf("a lookup past its deadline: exit %d, stdout %q, stderr:\n%s\nwant exit 1, problems 1, the lookup failed for now", code, out, said)
+		t.Errorf("a lookup past its deadline: exit %d, stdout %q, stderr:\n%s\nwant exit 3, the lookup failed for now", code, out, said)
 	}
 	if left, _ := docker("exec", h.name, "docker", "ps", "-q", "--filter", "ancestor="+image); left != "" {
 		t.Errorf("a lookup past its deadline left its container running: %s", left)
@@ -1358,34 +1375,35 @@ func TestVetLookupDeadline(t *testing.T) {
 // the file on stdin, given to each run of the vet ($1); after each run,
 // its bump lines honoured for live projects, the counter under
 // DEVOPSY_DOOR_GENERATIONS made greater than the line's number; and the
-// vet run once more when it exited 1 after such a bump with only bump
-// and problems lines on stdout. The last run's stdout and exit, and in
+// vet run once more when it printed an again line, whatever its exit,
+// with only bump, again and problems lines on stdout, an again in that
+// rerun asking nothing more. The last run's stdout and exit, and in
 // DOOR_LOG, when set, each run's stdout and exit as it ends.
 const doorRun = `f=$(mktemp)
 cat >"$f"
-again=false
+rerun=false
 while :; do
   rc=0
   "$1" <"$f" >"$f.out" || rc=$?
   [ -z "${DOOR_LOG:-}" ] || { cat "$f.out"; echo "exit $rc"; } >>"$DOOR_LOG"
-  bumped=false
+  again=false
   broken=false
   while read -r w p n; do
     case $w in
       bump)
         grep -q "^[^ ]* $p " "$DEVOPSY_DOOR_USERS" || continue
-        bumped=true
         d=$DEVOPSY_DOOR_GENERATIONS/$p
         mkdir -p "$d"
         c=$(cat "$d/counter" 2>/dev/null || echo 0)
         [ "$c" -gt "$n" ] || echo $((n + 1)) >"$d/counter"
         ;;
+      again) again=true ;;
       problems) ;;
       *) broken=true ;;
     esac
   done <"$f.out"
-  [ "$bumped" = true ] && [ "$again" = false ] && [ "$rc" = 1 ] && [ "$broken" = false ] || break
-  again=true
+  [ "$again" = true ] && [ "$rerun" = false ] && [ "$broken" = false ] || break
+  rerun=true
   echo "(the door runs it again)" >&2
 done
 cat "$f.out"
@@ -1482,7 +1500,7 @@ devopsy: | $ dig +short TXT _devopsy.`+host+` @1.1.1.1
 	h.sh("/", nil, `for i in $(seq 100); do pgrep -f 'sleep 600[1]' >/dev/null && exit 0; sleep 0.1; done; exit 1`)
 	container("vd-shop-web", "devopsy-shop", "shop-prod", "traefik.enable=true", "traefik.http.routers.shop-prod_web.rule=Host(`"+host+"`)",
 		"traefik.http.services.shop-prod_web.loadbalancer.server.port=80")
-	vet("the move, shop's start in flight", blog, file("blog-prod", host), 1, "problems 1\n", `devopsy: `+host+` is now this project's, taken over from project shop
+	vet("the move, shop's start in flight", blog, file("blog-prod", host), 3, "", `devopsy: `+host+` is now this project's, taken over from project shop
 (the door runs it again)
 devopsy: error: `+host+` cannot go live here yet: project shop is in the middle of a command begun before the domain became this project's
 devopsy: | `+host+` is verified as this project's, and nothing has to change for it in this project
@@ -1495,7 +1513,7 @@ devopsy: | if it never ends, the server's admin can end it
 	}
 	vet("shop's own start, after the move", shop, file("shop-prod", host), 1, "problems 1\n", "")
 	h.sh("/", nil, `pkill -f 'sleep 600[1]'; for i in $(seq 100); do pgrep -f 'sleep 600[1]' >/dev/null || exit 0; sleep 0.1; done; exit 1`)
-	vet("the move, shop's container", blog, file("blog-prod", host), 1, "problems 1\n", `devopsy: error: `+host+` cannot go live here yet: project shop's containers are still set to serve it
+	vet("the move, shop's container", blog, file("blog-prod", host), 3, "", `devopsy: error: `+host+` cannot go live here yet: project shop's containers are still set to serve it
 devopsy: | shop-prod: vd-shop-web (running)
 devopsy: | `+host+` is verified as this project's, and nothing has to change for it in this project
 devopsy: | until then `+host+` keeps answering from shop's site, and this environment runs as before
@@ -1509,7 +1527,7 @@ devopsy: | if shop never does, the server's admin can take those containers down
 
 	// For now: DNS that fails, the lock held past its wait.
 	stub(map[string]string{"slow.example.net": "rc 28", "new.example.net": shopID})
-	vet("DNS failing", shop, file("shop-prod", "slow.example.net"), 1, "problems 1\n", `devopsy: error: slow.example.net could not be verified for now: the server's DNS lookup failed
+	vet("DNS failing", shop, file("shop-prod", "slow.example.net"), 3, "", `devopsy: error: slow.example.net could not be verified for now: the server's DNS lookup failed
 devopsy: | it asked for the TXT record at _devopsy.slow.example.net and got no answer (timed out after 20 seconds)
 devopsy: | this says nothing about the record or the project: try again in a few minutes
 devopsy: | if it keeps failing, tell the server's admin that this server cannot reach its DNS resolver (1.1.1.1)
@@ -1518,7 +1536,7 @@ devopsy: | if it keeps failing, tell the server's admin that this server cannot 
 		t.Fatalf("%v: %s", err, out)
 	}
 	h.sh("/", nil, `for i in $(seq 100); do pgrep -f 'sleep 600[1]' >/dev/null && exit 0; sleep 0.1; done; exit 1`)
-	vet("the lock busy", shop, file("shop-prod", "new.example.net"), 1, "problems 1\n", `devopsy: waiting for this server's check of other projects' domains, 10 seconds at most
+	vet("the lock busy", shop, file("shop-prod", "new.example.net"), 3, "", `devopsy: waiting for this server's check of other projects' domains, 10 seconds at most
 devopsy: error: this server's check of domains is busy with other projects' work, and did not get its turn in 10 seconds
 devopsy: | this says nothing about this project: try again in a minute
 `)

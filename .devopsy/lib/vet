@@ -14,16 +14,19 @@
 # asks for what it needs (`next ...`, the door's containers, DNS, the
 # lock, the generations of the door's starts), which this script gets
 # and runs it again with, until its verdict: a script of write_claims,
-# say, bump, admin, again and problems calls, evaluated here, so every message
-# goes through `devopsy --say` as devopsy's own lines.
+# say and bump calls, then admin, again, fornow or problems, evaluated
+# here, so every message goes through `devopsy --say` as devopsy's own
+# lines.
 #
 # The exit is the verdict, as the door reads it: 0 allows; 1 refuses for
 # the project to fix, after saying each problem on stderr and printing
-# `problems <n>` on stdout, or asks the door to run it again once it
-# bumped the generations a waiting domain needs; 2 refuses for the server's admin (jq
-# missing, mnt/vet unreadable, a jq that fails), after saying why. Its
-# stdout carries `bump <project> <n>` and `problems <n>` lines and
-# nothing else: every tool's output goes elsewhere.
+# `problems <n>` on stdout; 2 refuses for the server's admin (jq
+# missing, mnt/vet unreadable, a jq that fails), after saying why; 3
+# refuses for now, after saying why (a DNS lookup that failed, another
+# project's command still running), or, printing `again`, asks the door
+# to run it again once it bumped the generations a waiting domain needs.
+# Its stdout carries `bump <project> <n>`, `again` and `problems <n>`
+# lines and nothing else: every tool's output goes elsewhere.
 #
 # Run from Traefik's current release by its full path: this directory is
 # resolved once, so a run reads one release's lib and its mnt/ throughout,
@@ -355,16 +358,21 @@ next() {
   esac
 }
 
-# The calls vet.jq writes, its words quoted by @sh.
+# The calls vet.jq writes, its words quoted by @sh, its verdict last.
+verdict=
 problems=
-admin=false
-again=false
 say() {
   devopsy --say "$@" >&2 || for_admin "$checkname could not say what it found"
 }
-admin() { admin=true; }
-again() { again=true; }
-problems() { problems=$1; }
+admin() { verdict="admin"; }
+again() { verdict=again; }
+fornow() { verdict=fornow; }
+# A count of no form is no verdict.
+problems() {
+  case $1 in '' | *[!0-9]*) return 0 ;; esac
+  verdict=problems
+  problems=$1
+}
 bump() {
   bumps="${bumps}bump $1 $2
 "
@@ -386,14 +394,22 @@ done
 eval "$out"
 release_lock
 
-# The bumps before the problems line, and none again from the EXIT trap.
+# The bumps before the again or problems line, and none again from the
+# EXIT trap.
+case $verdict in
+  admin | again | fornow | problems) ;;
+  *) for_admin "$checkname gave no verdict" ;;
+esac
 printf '%s' "$bumps"
 bumps=
-[ "$admin" = false ] || exit 2
-[ "$again" = false ] || exit 1
-case $problems in
-  '' | *[!0-9]*) for_admin "$checkname gave no verdict" ;;
-  0) exit 0 ;;
+case $verdict in
+  admin) exit 2 ;;
+  again)
+    echo again
+    exit 3
+    ;;
+  fornow) exit 3 ;;
 esac
+[ "$problems" != 0 ] || exit 0
 printf 'problems %s\n' "$problems"
 exit 1

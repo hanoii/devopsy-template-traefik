@@ -20,9 +20,11 @@
 #   bump <project> <n>
 #   write_claims <claims>   mnt/claims replaced, under the lock
 #   say <level> <message> [<detail>...] [--fix|--hint <text> [<command>...]]...
-#   admin            (a problem only the server's admin can fix)
-#   again            (the door to run it again, once it bumped)
-#   problems <n>     (always last: no output is no verdict)
+# and last, one of (no output is no verdict):
+#   admin            a problem only the server's admin can fix
+#   again            the door to run it again, once it bumped
+#   fornow           refused for now: what it said may pass on its own
+#   problems <n>     the project's problems, none to allow
 #
 # Its arguments, by --arg, --rawfile and --slurpfile, read from
 # $ARGS.named so that each is optional: base (the base domain, empty for
@@ -543,23 +545,24 @@ else
       end;
 
   # The verdict as lib/vet evals it: the bumps first, which lib/vet
-  # prints on any exit, then the claims written, what it says and the
-  # count. A run that asks a bump for a line the project waits on
-  # (bumps) asks to be run again and says only what it did, the info and
-  # warning lines: the door runs it again, and that run says the rest. A tombstone's bump (drains) needs no run: it is
-  # left out of a run that refuses for the project, which the door would
-  # run again for it, and a later write asks it.
+  # prints on any exit, then the claims written, what it says and its
+  # kind. A run that asks a bump for a line the project waits on (bumps)
+  # asks to be run again and says only what it did, the info and warning
+  # lines: the door runs it again, and that run says the rest. A
+  # tombstone's bump (drains) asks for no run. A refusal whose problems
+  # are all for now is one for now, and any of the project's makes it the
+  # project's, the count all of them.
   def verdict($v):
     ($v.bumps // []) as $bumps | ($v.drains // []) as $drains | ($v.msgs // []) as $msgs | ($v.admin // false) as $admin
     | (($bumps | length) > 0 and ($admin | not)) as $again
-    | ([$msgs[] | select(.level == "error" and (.foradmin | not))] | length) as $n
-    | (if $again or $admin or $n == 0 then $bumps + $drains else $bumps end | unique) as $asked
-    | ($asked[] | "bump \(.p) \(.e)"),
+    | [$msgs[] | select(.level == "error" and (.foradmin | not))] as $errs
+    | (($bumps + $drains) | unique | .[] | "bump \(.p) \(.e)"),
       (if $v.write != null then "write_claims " + ($v.write | @sh) else empty end),
       (($msgs | map(select(.level != "error"))) + (if $again then [] else $msgs | map(select(.level == "error")) end) | .[] | line),
-      (if $admin then "admin" else empty end),
-      (if $again then "again" else empty end),
-      "problems \(if $again then 0 else $n end)";
+      (if $admin then "admin"
+       elif $again then "again"
+       elif ($errs | length) > 0 and all($errs[]; .fornow) then "fornow"
+       else "problems \($errs | length)" end);
 
   if ($N | validname | not) then
     "say " + (["error", "this compose file's name\(if $N == "" then "" else ", \($N | shown)," end) is not one this server takes",
@@ -573,6 +576,7 @@ else
     | ([$custom[].host] | uniq) as $H
     | def inH: . as $h | any($H[]; . == $h);
       def foradmin: . + {foradmin: true};
+      def fornow: . + {fornow: true};
       def admin($msg; $details): {msgs: ($labelmsgs + [error($msg; $details; []; []) | foradmin]), admin: true};
       def checkname: $a.checkname // "";
     if ($H | length) == 0 then verdict({msgs: $labelmsgs})
@@ -726,7 +730,7 @@ else
         # containers serving the host, the DNS, the claims changing, the lock.
         + [$reasons[] | select(.held) | .host as $h | error(
             "\($h) cannot go live here yet: \(who(.held)) \(if (.held | length) == 1 then "is" else "are each" end) in the middle of a command begun before the domain became this project's";
-            [verified($h), "try again once that command has ended, usually within minutes: trying again does no harm", "if it never ends, the server's admin can end it"]; []; [])]
+            [verified($h), "try again once that command has ended, usually within minutes: trying again does no harm", "if it never ends, the server's admin can end it"]; []; []) | fornow]
         + [$reasons[] | select(.blocked) | .host as $h | .blocked as $bs | .swaps as $gs
             | ([$bs[] | .owner.p // "\(.user) (no longer a project user)"] | unique) as $ps
             | ($ps | andlist) as $them
@@ -743,7 +747,7 @@ else
                        + (if any($bs[]; .state | statew != "running") then " and removed \(if ($ps | length) == 1 then "its" else "their" end) stopped containers" else "" end)
                        + ": trying again does no harm",
                        "if \($them) never \(if ($ps | length) == 1 then "does" else "do" end), the server's admin can take those containers down"]
-                    + [$gs[] | "\(.host) is now another project's, but this project's \(.compose | shown) still serves it"]; []; [])
+                    + [$gs[] | "\(.host) is now another project's, but this project's \(.compose | shown) still serves it"]; []; []) | fornow
               end]
         + ([$reasons[] | select(.bad) | .host] as $hs | if ($hs | length) == 0 then [] else [error(
             "\($hs | andlist) cannot be verified for now: the server's admin has to look at another project's containers first";
@@ -752,13 +756,13 @@ else
             "\($hs | andlist) could not be verified for now: the server's DNS lookup failed";
             [$hs[] | "it asked for the TXT record at _devopsy.\(.) and got no answer (\($dns[.].why))"]
               + ["this says nothing about the record\(if ($hs | length) > 1 then "s" else "" end) or the project: try again in a few minutes",
-                 "if it keeps failing, tell the server's admin that this server cannot reach its DNS resolver (\($resolver))"]; []; [])] end)
+                 "if it keeps failing, tell the server's admin that this server cannot reach its DNS resolver (\($resolver))"]; []; []) | fornow] end)
         + (of("changed") as $hs | if ($hs | length) == 0 then [] else [error(
             "\($hs | andlist) could not be verified for now: other projects' work on this server changed \(if ($hs | length) > 1 then "them" else "it" end) while it was checked";
-            ["this says nothing about the domain\(if ($hs | length) > 1 then "s" else "" end) or this project: try again in a minute"]; []; [])] end)
+            ["this says nothing about the domain\(if ($hs | length) > 1 then "s" else "" end) or this project: try again in a minute"]; []; []) | fornow] end)
         + (if $phase == "busy" and any($p.hosts[]; .o == "claim" or .o == "move" or .o == "wait") then [error(
             "this server's check of domains is busy with other projects' work, and did not get its turn in \($lockwait) seconds";
-            ["this says nothing about this project: try again in a minute"]; []; [])] else [] end);
+            ["this says nothing about this project: try again in a minute"]; []; []) | fornow] else [] end);
 
       # The stamp, the clear and the verdict, under the lock: every
       # unstamped entry stamped with its project's counter, read after
