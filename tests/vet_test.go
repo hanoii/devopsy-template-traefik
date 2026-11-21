@@ -227,8 +227,10 @@ func TestVetLabels(t *testing.T) {
 	add("a key in capitals", base(map[string]any{"Traefik.HTTP.Routers.shop-prod_web.rule": "x"}), svc+"the label Traefik.HTTP.Routers.shop-prod_web.rule must be in lowercase")
 	add("a look-alike letter", base(map[string]any{"traefi\u212a.http.routers.shop-prod_web.rule": "x"}),
 		svc+`the label traefi\xe2\x84\xaa.http.routers.shop-prod_web.rule holds a character that is not a plain letter, digit or sign`)
-	add("a control character in another key", base(map[string]any{"com.example.\x1bnote": "x"}),
-		svc+`the label com.example.\x1bnote holds a character that is not a plain letter, digit or sign`)
+	add("a dotted capital I", base(map[string]any{"traef\u0130k.http.routers.shop-prod_web.rule": "x"}),
+		svc+`the label traef\xc4\xb0k.http.routers.shop-prod_web.rule holds a character that is not a plain letter, digit or sign`)
+	add("a key of another prefix with a control character", base(map[string]any{"com.example.\x1bnote": "x"}))
+	add("a key of another prefix that is not ASCII", base(map[string]any{"org.example.caf\u00e9": "x"}))
 	add("a line break", base(map[string]any{r + "rule": "Host(`a.example.net`) ||\n  Host(`b.example.net`)"}),
 		svc+"the label "+r+"rule holds a line break or a control character")
 	add("a long value", base(map[string]any{r + "rule": strings.Repeat("x", 4097)}), svc+"the label "+r+"rule is longer than this server takes (4096 characters)")
@@ -1055,6 +1057,16 @@ devopsy: error: shop.example.net cannot be verified for now: the server's admin 
 exit 2
 claims:
   shop.example.net shop ` + shopID + ` waiting
+`},
+		{name: "another project's container with no Traefik label but a key that is not ASCII, serving no host", claims: host + " shop " + shopID + " waiting\n", file: shopFile, steps: []vetStep{
+			{containers: []vetBox{{user: "devopsy-blog", compose: "blog-prod", name: "blog-prod-app-1", state: "running",
+				labels: map[string]any{"org.example.caf\u00e9": "x"}}}},
+		},
+			want: `--- 1
+asks containers
+exit 0
+claims:
+  shop.example.net shop ` + shopID + `
 `},
 		{name: "two projects swapping hosts", claims: "a.example.net shop " + shopID + " waiting\nb.example.net blog " + blogID + " waiting\n",
 			file: siteFile("shop-prod", "a.example.net"), steps: []vetStep{

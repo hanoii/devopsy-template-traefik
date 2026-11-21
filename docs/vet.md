@@ -97,8 +97,9 @@ For the environment `prod` of a project `shop`, its compose name
 Everything else under `traefik.` is refused, for example a service's
 `loadbalancer.server.url`, a health check, `tls.domains`, TCP and UDP
 routers, `traefik.tls.*`, and middlewares such as `forwardauth` or
-`plugin`. So is a label key not in lowercase or holding a character that
-is not plain ASCII, a value with a line break or a control character,
+`plugin`. So is a `traefik.` label key not in lowercase or holding a
+character that is not plain ASCII, a look-alike of one of its letters
+included, a value with a line break or a control character,
 and a value over 4096 characters. A literal `$` (`$$` in a compose file)
 is read as one.
 

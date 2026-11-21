@@ -90,6 +90,13 @@ def hostname:
   and (split(".") | length > 1) and (split(".") | last | digits | not);
 def controls: any(explode[]; . < 32 or . == 127);
 def nonplain: any(explode[]; . < 32 or . >= 127);
+# A label key Traefik's prefix could read: traefik. in any case, once the
+# runes Go folds into ASCII letters are those letters (U+212A k, U+0130 i,
+# U+017F s: the door's strings.ToLower, Traefik's strings.EqualFold),
+# which jq's ascii_downcase leaves as they are.
+def traefikkey:
+  [explode[] | if . == 8490 then 107 elif . == 304 then 105 elif . == 383 then 115 else . end]
+  | implode | ascii_downcase | startswith("traefik.");
 
 # Lists in words: a, a and b, a, b and c.
 def andlist: if length <= 1 then (.[0] // "") elif length == 2 then "\(.[0]) and \(.[1])" else (.[:-1] | join(", ")) + " and " + .[-1] end;
@@ -163,8 +170,8 @@ def labelproblems($file; $s):
     ($labels[] | .k as $k | .v as $v | ($k | split(".")) as $p
       | {svc: $svc, key: $k} as $at
       | def form($what): $at + {t: "form", value: $v, what: $what};
-      if ($k | nonplain) then $at + {t: "keychars"}
-      elif ($k | ascii_downcase | startswith("traefik.") | not) then empty
+      if ($k | traefikkey | not) then empty
+      elif ($k | nonplain) then $at + {t: "keychars"}
       elif $k != ($k | ascii_downcase) then $at + {t: "case"}
       elif ($v | type) != "string" then $at + {t: "nottext"}
       elif ($v | controls) then $at + {t: "control", value: $v}
@@ -335,7 +342,7 @@ def shapeof($compose; $svc; $l):
     [labelproblems({name: $compose, services: {($svc): {labels: $l}}};
       {N: $compose, base: "", eps: [], resolvers: [], joinable: [], shape: true})] as $ps
     | {bad: any($ps[]; .t != "custom"), hosts: ([$ps[] | select(.t == "custom") | .host] | uniq)}
-  else {bad: any($l | keys[]; nonplain or (ascii_downcase | startswith("traefik."))), hosts: []}
+  else {bad: any($l | keys[]; traefikkey), hosts: []}
   end;
 def enrich($users):
   map((.labels | if type == "object" then . else {} end) as $l
