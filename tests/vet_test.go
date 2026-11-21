@@ -404,7 +404,7 @@ devopsy: | the labels a project may set: https://github.com/hanoii/devopsy-templ
 
 	// The admin's: no id for a custom domain, nor the door's list of live
 	// users, a file that is no JSON, a setting gone, jq gone.
-	noID := map[string]string{"DEVOPSY_DOOR_JOINABLE": "traefik"}
+	noID := map[string]string{"DEVOPSY_DOOR_PROJECT": "shop", "DEVOPSY_DOOR_JOINABLE": "traefik"}
 	admin := func(what string, env map[string]string, stdin string) {
 		t.Helper()
 		out, said, code := vet(env, stdin)
@@ -413,6 +413,12 @@ devopsy: | the labels a project may set: https://github.com/hanoii/devopsy-templ
 		}
 	}
 	admin("no id", noID, custom)
+	// The fix names the project as --project-users add takes it (shop),
+	// never the compose file's name (shop-prod), so the admin's command,
+	// copied, names a project that exists.
+	if _, said, _ := vet(noID, custom); !strings.Contains(said, "--project-users add for the project shop again") {
+		t.Errorf("no id, the fix not naming the project shop:\n%s", said)
+	}
 	admin("no live users", door, custom)
 	admin("an id of no form", map[string]string{"DEVOPSY_DOOR_JOINABLE": "traefik", "DEVOPSY_DOOR_PROJECT_ID": "5f3a9c1e"}, refused)
 	admin("an id of 16 characters, not all hex", map[string]string{"DEVOPSY_DOOR_JOINABLE": "traefik", "DEVOPSY_DOOR_PROJECT_ID": "5f3a9c1e7d2b4a6g"}, refused)

@@ -583,7 +583,7 @@ else
     elif ($id | isid | not) then
       verdict({msgs: ($labelmsgs + [error(checkname + " needs the project's id, which it has none of yet";
         ["it is the value of the DNS record that verifies a custom domain (\($H | andlist))"];
-        [fix("run --project-users add for the project \($N) again on this server: it gives a project with no id its id")]; []) | foradmin]), admin: true})
+        [fix("run --project-users add for the project \($project | shown) again on this server: it gives a project with no id its id")]; []) | foradmin]), admin: true})
     elif $a.users == null then "next users"
     elif $users == null then verdict(admin(checkname + " cannot read the list of project users"; ["a line of it is of no form it knows"]))
     elif any($users[]; same(.; $me)) | not then
