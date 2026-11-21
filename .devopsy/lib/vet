@@ -171,12 +171,14 @@ esac
 # by each run of vet.jq. Then what vet.jq has asked for so far: the live
 # users, mnt/claims as read for this judgement and as it is now (disk),
 # the DNS answers, the door's containers (for the cap, and for the
-# clear, read after the probes), the counters, the probes.
+# clear, read after the probes), the counters, the probes, and the
+# counters and probes of the domains the project let go, for the limit,
+# apart: the stamp's counters are read after its write, never before.
 # shellcheck disable=SC2016 # jq's program
 jq -c 'def each(f): if type == "object" then map_values(if type == "object" then f else null end) else null end;
   {name: .name, services: (.services | each({labels: .labels})), networks: (.networks | each({name: .name, external: .external}))}' \
   >"$t/file" 2>"$t/jqerr" || for_admin "$checkname failed: jq could not read the file" "$(cat "$t/jqerr")"
-for f in users claims disk dns containers containers2 counters probes; do : >"$t/$f"; done
+for f in users claims disk dns containers containers2 counters probes capcounters capprobes; do : >"$t/$f"; done
 state=false
 havec=false
 havec2=false
@@ -190,6 +192,7 @@ judge() {
   if [ "$state" = true ]; then
     set -- --rawfile users "$t/users" --rawfile claims "$t/claims" --rawfile disk "$t/disk" --rawfile dns "$t/dns" \
       --rawfile counters "$t/counters" --rawfile probes "$t/probes" \
+      --rawfile capcounters "$t/capcounters" --rawfile capprobes "$t/capprobes" \
       --slurpfile containers "$t/containers" --arg havecontainers "$havec" \
       --slurpfile containers2 "$t/containers2" --arg havecontainers2 "$havec2"
   fi
@@ -294,10 +297,13 @@ $dns_script" sh "$dnswait" "$@" </dev/null >"$t/dnsout" 2>"$t/err" &
 }
 
 # The door's generations of starts, read only (devopsy-cli's docs, the
-# vets): a project's counter, a missing one 0; whether a start holds a
-# generation up to n, each lock file probed with a try exclusive on a
-# descriptor of its own, under the project's mutex, a missing file free.
+# vets): a project's counter, a missing one 0, a line in FILE each;
+# whether a start holds a generation up to n, each lock file probed with
+# a try exclusive on a descriptor of its own, under the project's mutex,
+# a missing file free.
 read_counters() {
+  to=$1
+  shift
   for p; do
     c=
     if [ -e "$gens/$p/counter" ]; then
@@ -306,7 +312,7 @@ read_counters() {
       case $c in '' | *[!0-9]* | 0?*) for_admin "$checkname found a counter of no form it knows ($gens/$p/counter)" ;; esac
       [ ${#c} -le 18 ] || for_admin "$checkname found a counter of no form it knows ($gens/$p/counter)"
     fi
-    printf '%s %s\n' "$p" "$c" >>"$t/counters"
+    printf '%s %s\n' "$p" "$c" >>"$to"
   done
 }
 probe() {
@@ -361,10 +367,13 @@ next() {
       [ $# -eq 0 ] || write_claims "$1"
       phase=stamp
       ;;
-    counters) read_counters "$@" ;;
-    probe)
+    counters) read_counters "$t/counters" "$@" ;;
+    capcounters) read_counters "$t/capcounters" "$@" ;;
+    probe | capprobe)
+      to=$t/probes
+      [ "$what" = probe ] || to=$t/capprobes
       while [ $# -ge 2 ]; do
-        printf '%s %s %s\n' "$1" "$2" "$(probe "$1" "$2")" >>"$t/probes"
+        printf '%s %s %s\n' "$1" "$2" "$(probe "$1" "$2")" >>"$to"
         shift 2
       done
       ;;

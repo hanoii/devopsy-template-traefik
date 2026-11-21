@@ -13,6 +13,7 @@
 #   next lock                            mnt/claims.lock, the files read again
 #   next counters <project>...           those projects' generation counters
 #   next probe <project> <n> [...]       whether a start holds a generation <= n
+#   next capcounters | next capprobe     the same, for the limit's count apart
 #   next stamp [<claims>]                mnt/claims written when given, then phase stamp
 #
 # Any other output is the verdict:
@@ -39,7 +40,9 @@
 # (`host<TAB>curl's exit<TAB>answer` lines), containers and containers2
 # (the door's containers, as slurped objects, with havecontainers and
 # havecontainers2 true once read), counters (`project n` lines) and probes
-# (`project n held|free` lines). mode claims and mode failing take claims
+# (`project n held|free` lines), and capcounters and capprobes, the
+# same read for the limit's count of the domains a project let go, apart
+# from the stamp's. mode claims and mode failing take claims
 # and containers, with no file, for `domains claims` and Traefik's check.
 #
 # A literal matcher: keys are compared as path arrays, values with ==,
@@ -399,6 +402,8 @@ def plural($n; $word): "\($n) \($word)\(if $n == 1 then "" else "s" end)";
 | (if $a.havecontainers2 == "true" then ($a.containers2 // []) | enrich($users) else null end) as $cs2
 | (($a.counters // "") | parsecounters) as $C
 | (($a.probes // "") | parseprobes) as $PR
+| (($a.capcounters // "") | parsecounters) as $CC
+| (($a.capprobes // "") | parseprobes) as $CP
 | {p: $project, id: $id} as $me
 | def same($x; $y): $x != null and $y != null and $x.p == $y.p and $x.id == $y.id;
   def islive($x): any(($users // [])[]; .p == $x.p and .id == $x.id);
@@ -638,9 +643,34 @@ else
             [fix("remove \(plural($over; "domain")) from this environment, or from another one and release that one first"),
              fix("ask the server's admin for a higher limit (PROXY_VET_HOSTS in Traefik's settings)")]; []);
 
+      # The limit counts, besides the project's domains, those it let go
+      # (tombstones naming it) until no start of its from before then
+      # runs, read from counters and probes of their own (CC, CP): the
+      # stamp's are read only after its write. Past it, the domains this
+      # run would take (o claim or move) are refused for now (o full);
+      # kept, those it let go that still count.
+      def full($cl; $mine; $hs):
+        [$hs[] | select(.o == "claim" or .o == "move") | .host] as $take
+        | [$cl[] | select(.holder == null and any(.from[]; same(.; $me))) | select(.host as $h | any($take[]; . == $h) | not)] as $tombs
+        | (($mine + $take) | uniq | length) as $n
+        | if ($take | length) == 0 or $n + ($tombs | length) <= $capn then {hosts: $hs, kept: []}
+          else
+            [$tombs[] | .from[] | select(same(.; $me) and .e != null) | .e] as $es
+            | if ($es | length) > 0 and ($CC | has($project) | not) then {next: ["capcounters", $project]}
+              else
+                ([$es[] | select(gt($CC[$project]; .)) | select(("\($project) \(.)") as $k | $CP | has($k) | not)] | unique) as $missp
+                | if ($missp | length) > 0 then {next: (["capprobe"] + [$missp[] | $project, .])}
+                  else
+                    def counts: .e == null or (gt($CC[$project]; .e) | not) or $CP["\($project) \(.e)"] != "free";
+                    [$tombs[] | select(any(.from[]; same(.; $me) and counts)) | .host] as $kept
+                    | {kept: $kept, hosts: (if $n + ($kept | length) > $capn then [$hs[] | if .o == "claim" or .o == "move" then .o = "full" else . end] else $hs end)}
+                  end
+              end
+          end;
+
       # plan: what the file asks of the claims as read, cl, under the cap:
       # {next} when it needs something first, {msgs} when the cap refuses,
-      # else {hosts: [{host, line, st, o}], needed}. needed, the hosts the
+      # else {hosts: [{host, line, st, o}], needed, kept}. needed, the hosts the
       # cap counts, is there whenever the project's claims after the plan
       # would be past the cap and the plan may write (a new host, or one
       # waiting): a cap lowered since, as much as a new host, drops what
@@ -658,8 +688,7 @@ else
                 [$NH[] | select(. as $h | $dns | has($h) | not)] as $missing
                 | if ($missing | length) > 0 and $dnsrounds < 2 then {next: (["dns"] + $missing)}
                   else
-                    {needed: $needed,
-                     hosts: [$hs[] | . + {o: (
+                    full($cl; $mine; [$hs[] | . + {o: (
                        if .st == "mine" then "ok"
                        elif .st == "minewait" then "wait"
                        elif (.host as $h | $dns | has($h) | not) then "changed"
@@ -667,7 +696,8 @@ else
                        elif proved(.) then (if .st == "other" then "move" else "claim" end)
                        elif .st == "other" then (if any(.line.from[], .line.passed[]; same(.; $me)) then "nolonger" else "inuse" end)
                        else "unverified"
-                       end)}]}
+                       end)}]) as $f
+                    | if $f.next then $f else {needed: $needed, hosts: $f.hosts, kept: $f.kept} end
                   end
               end
           end;
@@ -686,7 +716,8 @@ else
       # appended unstamped and the old holder kept among those the host
       # passed from, the tombstone's entries kept; over the cap, the
       # project's claims the file and its other environments do not serve
-      # dropped to tombstones that name it. fresh: a new unstamped entry,
+      # dropped to tombstones that name it, the domains refused for now
+      # (full) counted as taken. fresh: a new unstamped entry,
       # which is written before its counter is read.
       def planned($cl; $p):
         reduce ($p.hosts[] | select(.o == "claim" or .o == "move")) as $x ($cl | tidy | byhost;
@@ -697,7 +728,8 @@ else
                      | map(select(same(.; $me) | not)))})
         | [.[]] as $after
         | [$after[] | select(same(.holder; $me)) | .host] as $mineafter
-        | (if ($mineafter | length) > $capn and $p.needed != null then [$mineafter[] | select(. as $h | any($p.needed[]; . == $h) | not)] else [] end) as $drops
+        | (($mineafter + [$p.hosts[] | select(.o == "full") | .host]) | uniq | length) as $counted
+        | (if $counted > $capn and $p.needed != null then [$mineafter[] | select(. as $h | any($p.needed[]; . == $h) | not)] else [] end) as $drops
         | {claims: [$after[] | .host as $h
              | if any($drops[]; . == $h) then {host: .host, holder: null, waiting: false, passed: [], from: (.from + [$me + {e: null}])} else . end],
            drops: $drops,
@@ -742,8 +774,15 @@ else
                  "the site that runs keeps serving \($h), but nothing of this environment starts again with it: no release, no rollback"];
             [fix("remove \($h) from this environment (PROXY_DOMAINS in a devopsy template, else the label's rule) and release"),
              fix("if the domain is still this project's, set the TXT record at _devopsy.\($h) back to \($id) and try again")]; [])]
-        # For now: a start of another project's begun before, another's
-        # containers serving the host, the DNS, the claims changing, the lock.
+        # For now: the limit counting what the project let go, a start of
+        # another project's begun before, another's containers serving the
+        # host, the DNS, the claims changing, the lock.
+        + ((if $phase == "busy" then [] else of("full") end) as $hs | if ($hs | length) == 0 then [] else ($hs | length > 1) as $many
+            | ((($p.kept // []) + $drops) | uniq) as $let
+            | [error("\($hs | andlist) cannot go live here yet: the project is at this server's limit of \($capn) domains, counting \(plural($let | length; "domain")) it let go";
+                ["the domains it let go still count until its commands begun before then have ended: \($let | few)",
+                 "\($hs | andlist) \(if $many then "have their DNS records" else "has its DNS record" end) in place, and nothing has to change for \(if $many then "them" else "it" end) in this project",
+                 "try again once those commands have ended, usually within minutes: trying again does no harm"]; []; []) | fornow] end)
         + [$reasons[] | select(.held) | .host as $h | error(
             "\($h) cannot go live here yet: \(who(.held)) \(if (.held | length) == 1 then "is" else "are each" end) in the middle of a command begun before the domain became this project's";
             [verified($h), "try again once that command has ended, usually within minutes: trying again does no harm", "if it never ends, the server's admin can end it"]; []; []) | fornow]
@@ -783,7 +822,7 @@ else
         + (of("changed") as $hs | if ($hs | length) == 0 then [] else [error(
             "\($hs | andlist) could not be verified for now: other projects' work on this server changed \(if ($hs | length) > 1 then "them" else "it" end) while it was checked";
             ["this says nothing about the domain\(if ($hs | length) > 1 then "s" else "" end) or this project: try again in a minute"]; []; []) | fornow] end)
-        + (if $phase == "busy" and any($p.hosts[]; .o == "claim" or .o == "move" or .o == "wait") then [error(
+        + (if $phase == "busy" and any($p.hosts[]; .o == "claim" or .o == "move" or .o == "wait" or .o == "full") then [error(
             "this server's check of domains is busy with other projects' work, and did not get its turn in \($lockwait) seconds";
             ["this says nothing about this project: try again in a minute"]; []; []) | fornow] else [] end);
 
@@ -852,7 +891,7 @@ else
       | if $p.next then "next " + ($p.next | @sh)
         elif $p.msgs then verdict({msgs: ($labelmsgs + $p.msgs)})
         elif $phase == "look" or $phase == "busy" then
-          if $phase == "look" and any($p.hosts[]; .o == "claim" or .o == "move" or .o == "wait") then "next lock"
+          if $phase == "look" and any($p.hosts[]; .o == "claim" or .o == "move" or .o == "wait" or .o == "full") then "next lock"
           else verdict({msgs: ($labelmsgs + messages($p; []; []; false))})
           end
         else

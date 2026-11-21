@@ -778,7 +778,8 @@ func runVetCases(t *testing.T, h host, cases []vetCase) []string {
 // the old holder's starts are refused from the move on, told the domain
 // is no longer its own while the new holder waits on it; the cap drops
 // what no environment serves, as tombstones a next claimant waits on,
-// which go once no start of the dropper's from before the drop runs.
+// which go once no start of the dropper's from before the drop runs and
+// count toward the dropper's cap until then.
 func TestVetClaims(t *testing.T) {
 	h := take(t, scripts)
 	const host = "shop.example.net"
@@ -1015,20 +1016,19 @@ claims:
 				{cap: 2, dns: map[string]string{"c.example.net": shopID}},
 				{project: "blog", file: siteFile("blog-prod", "a.example.net"), dns: map[string]string{"a.example.net": blogID}, held: []string{"shop 0"}},
 				{project: "blog", file: siteFile("blog-prod", "a.example.net")},
+				{cap: 2, dns: map[string]string{"c.example.net": shopID}},
 			},
 			want: `--- 1
 asks containers
 asks dns c.example.net
-asks containers
-devopsy: c.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
 devopsy: warning: a.example.net is no longer kept for this project: no environment serves it, and the project is at this server's limit of 2 domains
 devopsy: warning: b.example.net is no longer kept for this project: no environment serves it, and the project is at this server's limit of 2 domains
+devopsy: error: c.example.net cannot go live here yet: the project is at this server's limit of 2 domains, counting 2 domains it let go
 bump shop 0
-exit 0
+exit 3
 claims:
   a.example.net - - from shop ` + shopID + ` <=0
   b.example.net - - from shop ` + shopID + ` <=0
-  c.example.net shop ` + shopID + `
 --- 2
 asks dns a.example.net
 devopsy: a.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
@@ -1037,58 +1037,58 @@ exit 3
 claims:
   a.example.net blog ` + blogID + ` waiting from shop ` + shopID + ` <=0
   b.example.net - - from shop ` + shopID + ` <=0
-  c.example.net shop ` + shopID + `
 --- 3
 asks containers
 exit 0
 claims:
   a.example.net blog ` + blogID + `
+--- 4
+asks dns c.example.net
+asks containers
+devopsy: c.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
+exit 0
+claims:
+  a.example.net blog ` + blogID + `
   c.example.net shop ` + shopID + `
 `},
-		{name: "domains the cap dropped go once no start of the project's from before the drop runs", file: siteFile("shop-prod", "a1.example.net", "b1.example.net"), steps: []vetStep{
-			{cap: 2, dns: map[string]string{"a1.example.net": shopID, "b1.example.net": shopID}},
-			{cap: 2, file: siteFile("shop-prod", "a2.example.net", "b2.example.net"), dns: map[string]string{"a2.example.net": shopID, "b2.example.net": shopID}},
-			{cap: 2, file: siteFile("shop-prod", "a3.example.net", "b3.example.net"), dns: map[string]string{"a3.example.net": shopID, "b3.example.net": shopID}},
+		// The limit counts the domains a project let go until no start of
+		// its from before then runs, so a start held for good cannot let go
+		// one domain after another: a new domain past it is refused for now.
+		{name: "the domains a project let go count toward its limit until no start of its from before then runs", file: siteFile("shop-prod", "x1.example.net"), steps: []vetStep{
+			{cap: 1, dns: map[string]string{"x1.example.net": shopID}},
+			{cap: 1, file: siteFile("shop-prod", "x2.example.net"), dns: map[string]string{"x2.example.net": shopID}, held: []string{"shop 0"}},
+			{cap: 1, file: siteFile("shop-prod", "x3.example.net"), dns: map[string]string{"x3.example.net": shopID}, held: []string{"shop 0"}},
+			{cap: 1, file: siteFile("shop-prod", "x3.example.net"), dns: map[string]string{"x3.example.net": shopID}},
 		},
 			want: `--- 1
-asks dns a1.example.net b1.example.net
+asks dns x1.example.net
 asks containers
-devopsy: a1.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
-devopsy: b1.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
+devopsy: x1.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
 exit 0
 claims:
-  a1.example.net shop ` + shopID + `
-  b1.example.net shop ` + shopID + `
+  x1.example.net shop ` + shopID + `
 --- 2
 asks containers
-asks dns a2.example.net b2.example.net
-asks containers
-devopsy: a2.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
-devopsy: b2.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
-devopsy: warning: a1.example.net is no longer kept for this project: no environment serves it, and the project is at this server's limit of 2 domains
-devopsy: warning: b1.example.net is no longer kept for this project: no environment serves it, and the project is at this server's limit of 2 domains
+asks dns x2.example.net
+devopsy: warning: x1.example.net is no longer kept for this project: no environment serves it, and the project is at this server's limit of 1 domains
+devopsy: error: x2.example.net cannot go live here yet: the project is at this server's limit of 1 domains, counting 1 domain it let go
 bump shop 0
-exit 0
+exit 3
 claims:
-  a1.example.net - - from shop ` + shopID + ` <=0
-  a2.example.net shop ` + shopID + `
-  b1.example.net - - from shop ` + shopID + ` <=0
-  b2.example.net shop ` + shopID + `
+  x1.example.net - - from shop ` + shopID + ` <=0
 --- 3
+asks dns x3.example.net
+devopsy: error: x3.example.net cannot go live here yet: the project is at this server's limit of 1 domains, counting 1 domain it let go
+exit 3
+claims:
+  x1.example.net - - from shop ` + shopID + ` <=0
+--- 4
+asks dns x3.example.net
 asks containers
-asks dns a3.example.net b3.example.net
-asks containers
-devopsy: a3.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
-devopsy: b3.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
-devopsy: warning: a2.example.net is no longer kept for this project: no environment serves it, and the project is at this server's limit of 2 domains
-devopsy: warning: b2.example.net is no longer kept for this project: no environment serves it, and the project is at this server's limit of 2 domains
-bump shop 1
+devopsy: x3.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
 exit 0
 claims:
-  a2.example.net - - from shop ` + shopID + ` <=1
-  a3.example.net shop ` + shopID + `
-  b2.example.net - - from shop ` + shopID + ` <=1
-  b3.example.net shop ` + shopID + `
+  x3.example.net shop ` + shopID + `
 `},
 		{name: "the cap with another environment's hosts", claims: "a.example.net shop " + shopID + "\nb.example.net shop " + shopID + "\n",
 			file: siteFile("shop-prod", "c.example.net"), steps: []vetStep{

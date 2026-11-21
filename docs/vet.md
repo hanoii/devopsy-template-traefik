@@ -189,7 +189,11 @@ take the project past the limit is refused before any DNS lookup. When a
 new domain would take the project past it, or a domain goes live while
 the project is past a limit lowered since, the project's domains that
 none of these serve are let go, with a warning: they are verified again
-by their record the next time an environment uses them.
+by their record the next time an environment uses them. A domain let go
+still counts toward the limit until every command of the project's
+begun before then has ended, the one that let it go included: until
+then, a new domain past the limit is refused for now, and trying again
+once those commands have ended takes it.
 
 ### What the server's admin sees
 
