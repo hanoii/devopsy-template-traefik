@@ -29,7 +29,8 @@
 # none), entrypoints and resolvers (one per line), joinable (the
 # project's joinable networks, comma separated), id (the project's id,
 # empty for none), project, cap (PROXY_VET_HOSTS), resolver (the DNS
-# resolver's address), dnswait and lockwait (seconds), dnsrounds (how
+# resolver's address), checkname (what it calls itself in what it
+# says), dnswait and lockwait (seconds), dnsrounds (how
 # many times it asked for DNS), claims (mnt/claims as read for this
 # judgement: under the lock from phase locked on), disk (mnt/claims as it
 # is now), users (the live users, `user project id` lines), dns
@@ -570,7 +571,7 @@ else
     | def inH: . as $h | any($H[]; . == $h);
       def foradmin: . + {foradmin: true};
       def admin($msg; $details): {msgs: ($labelmsgs + [error($msg; $details; []; []) | foradmin]), admin: true};
-      def checkname: "this server's check of the project's Traefik labels";
+      def checkname: $a.checkname // "";
     if ($H | length) == 0 then verdict({msgs: $labelmsgs})
     elif ($id | isid | not) then
       verdict({msgs: ($labelmsgs + [error(checkname + " needs the project's id, which it has none of yet";

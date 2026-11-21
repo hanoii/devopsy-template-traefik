@@ -55,6 +55,7 @@ tools='jq flock'
 lockwait=10
 dnswait=20
 mutexwait=5
+# What the vet calls itself in what it says, vet.jq's words too.
 checkname="this server's check of the project's Traefik labels"
 
 if [ "${1:-}" = --tools ]; then
@@ -177,7 +178,7 @@ judge() {
   fi
   jq -r -f "$lib/vet.jq" --arg phase "$phase" --arg base "$base" --arg entrypoints "$entrypoints" --arg resolvers "$resolvers" \
     --arg joinable "${DEVOPSY_DOOR_JOINABLE:-}" --arg id "$id" --arg project "${DEVOPSY_DOOR_PROJECT:-}" --arg cap "$cap" \
-    --arg resolver "$doh_resolver" --arg dnswait "$dnswait" --arg lockwait "$lockwait" --arg dnsrounds "$rounds" \
+    --arg resolver "$doh_resolver" --arg dnswait "$dnswait" --arg lockwait "$lockwait" --arg dnsrounds "$rounds" --arg checkname "$checkname" \
     "$@" <"$t/file" 2>"$t/jqerr"
 }
 
