@@ -3,8 +3,10 @@
 # The release's prepare step: in the new release, before it is current, so
 # a setting Traefik would take without a word (a resolver name from before,
 # an unknown one) refuses the release and nothing live changes. deploy
-# runs the same checks.
+# runs the same checks. First, on a server with project users, the host's
+# tools their labels' check needs (check_vet_tools).
 set -eu
 . "$DEVOPSY_PROJECT_DIR/lib/common.sh"
+check_vet_tools
 check_settings
 echo "check: settings fine" >&2

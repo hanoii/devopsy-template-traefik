@@ -4,7 +4,8 @@
 # owns mnt/letsencrypt and mnt/acmedns and everything in them, files mode
 # 600: the deploy user running these scripts cannot read them. Anything
 # touching them runs in a container as that uid (in_traefik).
-# jq comes from the jq service, so the host needs neither jq nor curl.
+# jq comes from the jq service, so the host needs neither jq nor curl;
+# only lib/vet, which sources nothing here, runs the host's jq.
 
 dir=${DEVOPSY_PROJECT_DIR:?run through devopsy}
 
@@ -59,6 +60,59 @@ check_settings() {
   case ${PROXY_BASE_DOMAIN:-} in
     *[!a-z0-9.-]* | .* | *. | *..*) die "PROXY_BASE_DOMAIN is not a domain name: $PROXY_BASE_DOMAIN" ;;
   esac
+  case ${PROXY_VET_HOSTS:-20} in
+    '' | *[!0-9]* | 0*) die "PROXY_VET_HOSTS must be a number above 0: $PROXY_VET_HOSTS" ;;
+  esac
+}
+
+# check_vet_tools: on a server with project users (the door's group,
+# devopsy-projects), the host's jq and flock, which lib/vet runs on their
+# starts with a PATH of its own, the directories here: without them the
+# door refuses every start of theirs. By file, since `jq` is a function
+# here (the jq service).
+check_vet_tools() {
+  getent group devopsy-projects >/dev/null 2>&1 || return 0
+  for _tool in jq flock; do
+    _found=false
+    for _d in /usr/local/bin /usr/bin /bin; do
+      [ ! -x "$_d/$_tool" ] || _found=true
+    done
+    [ "$_found" = true ] || case $_tool in
+      jq) die "this server has project users, and the check of their Traefik labels (lib/vet) needs jq on the host: install Debian's package jq" ;;
+      *) die "this server has project users, and the check of their Traefik labels (lib/vet) needs flock on the host: install Debian's package util-linux" ;;
+    esac
+  done
+}
+
+# What a project may name, for lib/vet: the entrypoints sites use and
+# the certificate resolvers, as compose.yaml defines them. Traefik's own
+# entrypoints, traefik (the API) and hold (the loopback), are no site's.
+vet_entrypoints='web websecure tunnel'
+vet_resolvers='le-http01 le-dns01-selfhosted le-dns01-cloudflare'
+
+# vet_settings: what lib/vet reads, in mnt/vet/, a file a setting, one
+# value a line: the base domain (empty: none), the entrypoints and the
+# resolvers, the most custom domains a project may hold (PROXY_VET_HOSTS),
+# the curl image and the environment's uid, for the containers it runs.
+# Written by deploy, as static_env writes mnt/traefik.env: the vet runs on
+# a project user's start, when .env may hold a change not yet deployed.
+vet_settings() {
+  mkdir -p "$dir/mnt/vet"
+  _curl=$(quiet config --images curl) || die "could not read the curl service's image"
+  write_if_changed "$dir/mnt/vet/base-domain" "${PROXY_BASE_DOMAIN:-}
+" || true
+  # shellcheck disable=SC2086 # the lists, a word each
+  write_if_changed "$dir/mnt/vet/entrypoints" "$(printf '%s\n' $vet_entrypoints)
+" || true
+  # shellcheck disable=SC2086
+  write_if_changed "$dir/mnt/vet/resolvers" "$(printf '%s\n' $vet_resolvers)
+" || true
+  write_if_changed "$dir/mnt/vet/hosts-cap" "${PROXY_VET_HOSTS:-20}
+" || true
+  write_if_changed "$dir/mnt/vet/curl-image" "$_curl
+" || true
+  write_if_changed "$dir/mnt/vet/uid" "${DEVOPSY_UID:?}
+" || true
 }
 
 # wildcard_resolver: the public wildcard's resolver, auto resolved:

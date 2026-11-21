@@ -27,7 +27,12 @@ project on it, with automatic Let's Encrypt certificates. It is run with
   settings are releases, and a bad one rolls back.
 - The host needs only Docker and devopsy. The commands use Traefik's own
   `wget` and the jq, curl and Python images (profile `tools`; sqlite
-  comes from Python's module, curl from the `curlimages/curl` image).
+  comes from Python's module, curl from the `curlimages/curl` image). A
+  server with project users also needs `jq` and `flock`, for the check
+  of their labels.
+- On a server with devopsy's project users, `lib/vet` checks each
+  project's `traefik.*` labels before its containers start, so a project
+  routes only its own names (docs/vet.md).
 
 ## Using this template
 
@@ -198,6 +203,8 @@ Projects that do not trust each other belong on separate servers.
 - [Real client IPs behind proxies and CDNs](docs/proxies.md).
 - [Behind a Cloudflare Tunnel](docs/tunnel.md).
 - [Stopped sites](docs/hold.md): holding visitors through a site's stops.
+- [Project users' labels](docs/vet.md): what a project user's labels may
+  set, what a refusal says, and setting up the check.
 
 ## License
 

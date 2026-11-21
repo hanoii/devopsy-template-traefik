@@ -1,0 +1,95 @@
+#!/bin/sh
+# The check of a project user's traefik.* labels, for devopsy's door: the
+# server's admin names this file under `door: vets:` with the prefix
+# traefik. (docs/vet.md), and the door runs it on the project's compose
+# file, as JSON on stdin, before a start and before a release goes live.
+#
+# lib/vet.jq judges the file against the server's settings in mnt/vet/,
+# which deploy writes (vet_settings in lib/common.sh): Traefik's .env may
+# hold a change not yet deployed. Its output is a script of say calls and
+# a last `problems <n>` line, evaluated here, so every message goes through
+# `devopsy --say` as devopsy's own lines.
+#
+# The exit is the verdict, as the door reads it: 0 allows; 1 refuses for
+# the project to fix, after saying each problem on stderr and printing
+# `problems <n>` on stdout, which carries nothing else; 2 refuses for the
+# server's admin (jq missing, mnt/vet unreadable, a jq that fails), after
+# saying why.
+#
+# Run from Traefik's current release by its full path: this directory is
+# resolved once, so a run reads one release's lib and its mnt/ throughout,
+# and a rollback of Traefik rolls its vet back. The host's own jq, with a
+# PATH of its own, since the door's environment is the deploy user's.
+set -eu
+PATH=/usr/local/bin:/usr/bin:/bin
+LC_ALL=C
+export PATH LC_ALL
+
+lib=$(cd -P -- "$(dirname -- "$0")" && pwd)
+settings=$lib/../mnt/vet
+
+# What only the admin can fix: said, then exit 2, so the door adds its
+# code for the project user to pass on. Without devopsy to say it with,
+# a line of the same form.
+for_admin() {
+  if command -v devopsy >/dev/null 2>&1; then
+    devopsy --say error "$@" >&2 || true
+  else
+    printf 'devopsy: error: %s\n' "$1" >&2
+  fi
+  exit 2
+}
+
+command -v devopsy >/dev/null 2>&1 || for_admin "this server's check of the project's Traefik labels needs devopsy on its PATH ($PATH)"
+command -v jq >/dev/null 2>&1 ||
+  for_admin "this server's check of the project's Traefik labels needs jq, which this server lacks" \
+    --fix "install jq on this server (Debian's package jq)"
+
+# setting NAME: mnt/vet/NAME, one value a line.
+setting() {
+  cat -- "$settings/$1" 2>/dev/null ||
+    for_admin "this server's check of the project's Traefik labels cannot read its settings ($settings/$1)" \
+      "Traefik's deploy writes them" \
+      --fix "deploy Traefik again (a release of traefik/prod, or its --reload), which writes them"
+}
+base=$(setting base-domain)
+entrypoints=$(setting entrypoints)
+resolvers=$(setting resolvers)
+
+# The project's id, when it has one, is 16 lowercase hex digits.
+id=${DEVOPSY_DOOR_PROJECT_ID:-}
+case $id in
+  '') ;;
+  *[!0-9a-f]*) for_admin "this server's check of the project's Traefik labels got a project id of no form it knows" ;;
+  *) [ ${#id} -eq 16 ] || for_admin "this server's check of the project's Traefik labels got a project id of no form it knows" ;;
+esac
+
+# sh has no pipefail: jq's own exit and an empty output both refuse, never
+# read as a file with no labels. What jq said goes into the admin's words.
+jqerr=$(mktemp) || for_admin "this server's check of the project's Traefik labels could not make a temporary file"
+trap 'rm -f "$jqerr"' EXIT
+out=$(jq -r -f "$lib/vet.jq" --arg base "$base" --arg entrypoints "$entrypoints" --arg resolvers "$resolvers" \
+  --arg joinable "${DEVOPSY_DOOR_JOINABLE:-}" --arg id "$id" 2>"$jqerr") ||
+  for_admin "this server's check of the project's Traefik labels failed: jq could not read the file" "$(cat "$jqerr")"
+[ -n "$out" ] || for_admin "this server's check of the project's Traefik labels gave no verdict"
+
+# The calls vet.jq writes, its words quoted by jq's @sh.
+problems=
+admin=false
+# shellcheck disable=SC2329 # called by the eval below
+say() {
+  devopsy --say "$@" >&2 || for_admin "this server's check of the project's Traefik labels could not say what it found"
+}
+# shellcheck disable=SC2329
+admin() { admin=true; }
+# shellcheck disable=SC2329
+problems() { problems=$1; }
+eval "$out"
+
+[ "$admin" = false ] || exit 2
+case $problems in
+  '' | *[!0-9]*) for_admin "this server's check of the project's Traefik labels gave no verdict" ;;
+  0) exit 0 ;;
+esac
+printf 'problems %s\n' "$problems"
+exit 1

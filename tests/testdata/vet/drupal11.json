@@ -1,0 +1,293 @@
+{
+  "name": "shop-prod",
+  "networks": {
+    "private": {
+      "name": "shop-prod_private",
+      "ipam": {},
+      "internal": true
+    },
+    "proxy": {
+      "name": "shop-prod_proxy",
+      "ipam": {}
+    }
+  },
+  "services": {
+    "alwaysup": {
+      "cap_add": [
+        "NET_BIND_SERVICE"
+      ],
+      "cap_drop": [
+        "ALL"
+      ],
+      "command": [
+        "caddy",
+        "run",
+        "--config",
+        "/alwaysup/Caddyfile",
+        "--adapter",
+        "caddyfile"
+      ],
+      "entrypoint": null,
+      "environment": {
+        "ALWAYSUP_UPSTREAM": "app:8080",
+        "ALWAYSUP_WAIT": "60s",
+        "NO_PROXY": "app",
+        "XDG_CONFIG_HOME": "/tmp/config",
+        "XDG_DATA_HOME": "/tmp/data",
+        "no_proxy": "app"
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "wget",
+          "-Y",
+          "off",
+          "-q",
+          "-O",
+          "/dev/null",
+          "http://127.0.0.1:8081/"
+        ],
+        "timeout": "5s",
+        "interval": "10s",
+        "retries": 3
+      },
+      "image": "caddy:2-alpine",
+      "labels": {
+        "": "",
+        "traefik.docker.network": "shop-prod_proxy",
+        "traefik.enable": "true",
+        "traefik.http.routers.shop-prod_alwaysup.middlewares": "hold@file",
+        "traefik.http.routers.shop-prod_alwaysup.priority": "2",
+        "traefik.http.routers.shop-prod_alwaysup.rule": "HostRegexp(`^app\\.localhost$$`)",
+        "traefik.http.routers.shop-prod_alwaysup.service": "shop-prod_alwaysup",
+        "traefik.http.services.shop-prod_alwaysup.loadbalancer.server.port": "8080"
+      },
+      "networks": {
+        "proxy": null
+      },
+      "read_only": true,
+      "restart": "unless-stopped",
+      "security_opt": [
+        "no-new-privileges"
+      ],
+      "tmpfs": [
+        "/tmp"
+      ],
+      "user": "61000:61000",
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "/home/devopsy/shop/prod/current/.devopsy/docker/alwaysup",
+          "target": "/alwaysup",
+          "read_only": true,
+          "bind": {}
+        },
+        {
+          "type": "bind",
+          "source": "/home/devopsy/shop/prod/current/.devopsy/mnt/maintenance",
+          "target": "/flag",
+          "read_only": true,
+          "bind": {}
+        }
+      ]
+    },
+    "app": {
+      "build": {
+        "context": "/home/devopsy/shop/prod/current",
+        "dockerfile": ".devopsy/Dockerfile"
+      },
+      "cap_drop": [
+        "ALL"
+      ],
+      "command": null,
+      "depends_on": {
+        "database": {
+          "condition": "service_healthy",
+          "required": true
+        }
+      },
+      "entrypoint": null,
+      "environment": {
+        "DB_HOST": "database",
+        "DB_NAME": "drupal",
+        "DB_PASSWORD": "placeholder",
+        "DB_USER": "drupal",
+        "DRUPAL_HASH_SALT": "placeholder",
+        "DRUSH_OPTIONS_URI": "",
+        "HEALTHCHECK_PATH": "/robots.txt",
+        "HOME": "/tmp",
+        "PHP_UPLOAD_MAX_SIZE": "32M",
+        "SITE_BASIC_AUTH": ""
+      },
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "curl --noproxy \"*\" -fsS -o /dev/null \"http://localhost:8080$$HEALTHCHECK_PATH\""
+        ],
+        "interval": "10s",
+        "start_period": "30s",
+        "start_interval": "1s"
+      },
+      "labels": {
+        "": "",
+        "devopsy.data": "true",
+        "devopsy.data.copy.reflink": "true",
+        "devopsy.data.exclude": "logs",
+        "devopsy.data.stop": "import",
+        "devopsy.data.version": "any",
+        "devopsy.import.PROXY_BASE_DOMAIN": "proxy/BASE_DOMAIN",
+        "devopsy.mnt.owner": "user",
+        "devopsy.shell": "true",
+        "traefik.docker.network": "shop-prod_proxy",
+        "traefik.enable": "true",
+        "traefik.http.middlewares.shop-prod_hsts.headers.stsseconds": "31536000",
+        "traefik.http.routers.shop-prod_app.middlewares": "hold@file,shop-prod_hsts",
+        "traefik.http.routers.shop-prod_app.rule": "HostRegexp(`^app\\.localhost$$`)",
+        "traefik.http.services.shop-prod_app.loadbalancer.server.port": "8080"
+      },
+      "networks": {
+        "private": null,
+        "proxy": null
+      },
+      "read_only": true,
+      "restart": "unless-stopped",
+      "security_opt": [
+        "no-new-privileges"
+      ],
+      "stop_grace_period": "30s",
+      "tmpfs": [
+        "/tmp"
+      ],
+      "user": "61000:61000",
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "/home/devopsy/shop/prod/current/.devopsy/mnt/storage",
+          "target": "/app/storage",
+          "bind": {}
+        },
+        {
+          "type": "bind",
+          "source": "/home/devopsy/shop/prod/current/.devopsy/mnt/logs",
+          "target": "/app/logs",
+          "bind": {}
+        }
+      ]
+    },
+    "database": {
+      "cap_drop": [
+        "ALL"
+      ],
+      "command": [
+        "--max-allowed-packet=64M",
+        "--transaction-isolation=READ-COMMITTED"
+      ],
+      "entrypoint": null,
+      "environment": {
+        "MARIADB_AUTO_UPGRADE": "1",
+        "MARIADB_DATABASE": "drupal",
+        "MARIADB_PASSWORD": "placeholder",
+        "MARIADB_RANDOM_ROOT_PASSWORD": "1",
+        "MARIADB_USER": "drupal"
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "healthcheck.sh",
+          "--connect",
+          "--innodb_initialized"
+        ],
+        "interval": "10s",
+        "start_period": "1m0s",
+        "start_interval": "1s"
+      },
+      "image": "mariadb:11.8",
+      "labels": {
+        "devopsy.data": "true",
+        "devopsy.data.copy": "volumes",
+        "devopsy.data.stop": "own",
+        "devopsy.data.version": "11.8",
+        "devopsy.mnt.owner": "user"
+      },
+      "networks": {
+        "private": null
+      },
+      "read_only": true,
+      "restart": "unless-stopped",
+      "security_opt": [
+        "no-new-privileges"
+      ],
+      "stop_grace_period": "2m0s",
+      "tmpfs": [
+        "/run/mysqld:uid=61000,gid=61000,mode=755",
+        "/tmp"
+      ],
+      "user": "61000:61000",
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "/home/devopsy/shop/prod/current/.devopsy/mnt/database",
+          "target": "/var/lib/mysql",
+          "bind": {}
+        }
+      ]
+    },
+    "goaccess": {
+      "profiles": [
+        "tools"
+      ],
+      "cap_drop": [
+        "ALL"
+      ],
+      "command": null,
+      "entrypoint": null,
+      "environment": {
+        "TERM": "xterm-256color"
+      },
+      "image": "allinurl/goaccess:1.12",
+      "network_mode": "none",
+      "read_only": true,
+      "security_opt": [
+        "no-new-privileges"
+      ],
+      "tmpfs": [
+        "/tmp"
+      ],
+      "user": "61000:61000",
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "/home/devopsy/shop/prod/current/.devopsy/mnt/logs",
+          "target": "/logs",
+          "read_only": true,
+          "bind": {}
+        },
+        {
+          "type": "bind",
+          "source": "/home/devopsy/shop/prod/current/.devopsy/goaccess.conf",
+          "target": "/etc/goaccess.conf",
+          "read_only": true,
+          "bind": {}
+        }
+      ],
+      "working_dir": "/tmp"
+    },
+    "jq": {
+      "profiles": [
+        "tools"
+      ],
+      "cap_drop": [
+        "ALL"
+      ],
+      "command": null,
+      "entrypoint": null,
+      "image": "ghcr.io/jqlang/jq:1.8.1",
+      "network_mode": "none",
+      "read_only": true,
+      "security_opt": [
+        "no-new-privileges"
+      ],
+      "user": "61000:61000"
+    }
+  }
+}

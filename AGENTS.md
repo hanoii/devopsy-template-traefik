@@ -83,8 +83,8 @@ devopsy-template-traefik is the Traefik reverse proxy for a devopsy server, run 
 - `.devopsy/` is all a release uploads: `config.yaml` (`project: traefik`, its one environment `prod`, the release steps), `compose.yaml` (Traefik, `dockerproxy`, `attach` and `netproxy`, acme-dns in the `acmedns` profile, `jq`, `curl` and `sqlite` in the `tools` profile, for scripts only) and `.env.example` (what a server sets in its `shared/.env`).
 - `.devopsy/commands/` are POSIX `sh`, each with a `## Description:` line; `setup` is the only one run on the operator's machine (`## Run: local`, `## Needs: target`), and `check` is a release's prepare step.
 - `.devopsy/capabilities/status/show` is devopsy's status capability, the template's facts under `--status`, read from the settings, `mnt/` and Docker only, with no request beyond the server: `--status` waits on it, and the network's view is `domains`'s.
-- `.devopsy/lib/common.sh` is sourced by the commands, lib's scripts and `show`; `lib/facts`, `lib/retry` and `lib/domains/` serve `domains`; `lib/attach` is the `attach` service.
-- `.devopsy/mnt/` (on servers `shared/mnt`, never uploaded) holds the ACME stores, acme-dns's database, Traefik's file provider (`mnt/dynamic/`), the proxies' list, `mnt/traefik.env` (the static settings) and `mnt/forget.pending`.
+- `.devopsy/lib/common.sh` is sourced by the commands, lib's scripts but `lib/vet`, and `show`; `lib/facts`, `lib/retry` and `lib/domains/` serve `domains`; `lib/attach` is the `attach` service; `lib/vet` and `lib/vet.jq` are the door's check of project users' labels.
+- `.devopsy/mnt/` (on servers `shared/mnt`, never uploaded) holds the ACME stores, acme-dns's database, Traefik's file provider (`mnt/dynamic/`), the proxies' list, `mnt/traefik.env` (the static settings), `mnt/vet/` (the vet's settings) and `mnt/forget.pending`.
 - A file in `mnt/dynamic/` is written with `write_dynamic` and removed with `remove_dynamic`: a rename over a name Traefik lists can lose that file's routers until its next read.
 - `.devopsy/plugins-local/` holds the local Traefik plugins, `proxies` and `hold`, run by Yaegi: standard library only.
 - `tests/` (with the root's `go.mod`) and `.github/workflows/ci.yml` are the checks.
@@ -96,7 +96,7 @@ devopsy-template-traefik is the Traefik reverse proxy for a devopsy server, run 
 - What a command writes at runtime goes in `mnt/` or `.env`: elsewhere in `.devopsy/` a file goes with the next release.
 - `.env` is written through it (`env_set`, `cat >`), never `mv` over it: on servers it is a link to `shared/.env`.
 - Containers run as the environment's uid, never as the deploy user, who is in the docker group; scripts touch `mnt/letsencrypt` and `mnt/acmedns`, that uid's with files of mode 600, only through `in_traefik` (a one-off Traefik container as that uid).
-- The host needs no `jq`, `curl` or `sqlite`: they are the `tools` profile's services, and Traefik's own `wget` does the rest.
+- The host needs no `jq`, `curl` or `sqlite`, the `tools` profile's services and Traefik's own `wget` doing the rest, except `lib/vet`, which runs the host's `jq` and `flock`: the door runs it before every start of a project user's, and a container each time would slow them all.
 - Traefik is configured with `TRAEFIK_*` variables in `compose.yaml`, never static config files, and what a server may change is a variable with a default in `.env.example`, set with `devopsy @<server>-traefik --vars`.
 - The template's settings are `PROXY_*`, a name meaning one fact on both sides of the proxy role (for example `PROXY_BASE_DOMAIN`, exported as `BASE_DOMAIN`): `DEVOPSY_*` are devopsy-cli's own, and Traefik reads `TRAEFIK_*` as its static configuration.
 - `PROXY_BASE_DOMAIN` is this server's setting and reaches a site through the export label, read by devopsy-cli from the running container at each of the site's releases (a target may override it there); `PROXY_CERTRESOLVER` is the default here and a site's own choice there, and `PROXY_DOMAINS` is a site's.
@@ -125,7 +125,7 @@ devopsy-template-traefik is the Traefik reverse proxy for a devopsy server, run 
 ## Checks
 
 ```sh
-cd .devopsy && docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable -s sh -x commands/* capabilities/status/show lib/facts lib/retry lib/attach lib/common.sh
+cd .devopsy && docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable -s sh -x commands/* capabilities/status/show lib/facts lib/retry lib/attach lib/common.sh lib/vet
 ```
 
 Plugins: `go test` in each plugin's directory, then the same tests under Traefik's interpreter, from `.devopsy/plugins-local`:
@@ -161,4 +161,5 @@ Each area is read when its line says so; its history, `internals/<area>.history.
 - `internals/domains.md`: the domains report, checked from the server (`commands/domains`, `lib/facts`, `lib/domains/`); its user doc `docs/domains.md`; read when a task touches `domains`.
 - `internals/tunnel.md`: the tunnel end, its trust, default entrypoints and `PROXY_TUNNEL_ONLY` (`tunnel_subnet` and `static_env` in `lib/common.sh`, `commands/setup`); its user doc `docs/tunnel.md`; read when a task touches Cloudflare Tunnel or which entrypoints a router gets.
 - `internals/hold.md`: holding visitors through a site's stop, the errors middleware, the catch-all, stopped and paused containers (`plugins-local/.../hold/`, `hold_middleware` in `lib/common.sh`); its user doc `docs/hold.md`; read when a task touches what a visitor gets while a site is down.
+- `internals/vet.md`: the check of a project user's `traefik.*` labels the door runs (`door: vets:`), what it takes, its messages, its exit and its settings (`lib/vet`, `lib/vet.jq`, `vet_settings` and `check_vet_tools` in `lib/common.sh`); its user doc `docs/vet.md`; read when a task touches the vet, a label the templates set, or `mnt/vet/`.
 - `internals/tests.md`: the test hosts, lanes, script tests, scenarios and releases (`tests/`); read before writing or changing a test.

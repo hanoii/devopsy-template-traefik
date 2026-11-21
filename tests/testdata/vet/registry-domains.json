@@ -1,0 +1,152 @@
+{
+  "name": "shop-prod",
+  "networks": {
+    "private": {
+      "name": "shop-prod_private",
+      "ipam": {},
+      "internal": true
+    },
+    "proxy": {
+      "name": "shop-prod_proxy",
+      "ipam": {}
+    }
+  },
+  "services": {
+    "crane": {
+      "profiles": [
+        "tools"
+      ],
+      "cap_drop": [
+        "ALL"
+      ],
+      "command": null,
+      "entrypoint": [
+        "sh",
+        "-c",
+        "l=$${NO_PROXY:-$${no_proxy:-}}; l=$${l:+$$l,}registry; export NO_PROXY=\"$$l\" no_proxy=\"$$l\"; printf '%s' \"$$REGISTRY_PASSWORD\" | crane auth login registry:5000 -u \"$$REGISTRY_USER\" --password-stdin \u003e/dev/null 2\u003e\u00261 \u0026\u0026 exec \"$$@\"",
+        "crane"
+      ],
+      "environment": {
+        "HOME": "/tmp",
+        "REGISTRY_PASSWORD": "",
+        "REGISTRY_USER": "devopsy"
+      },
+      "image": "gcr.io/go-containerregistry/crane/debug:v0.22.1",
+      "networks": {
+        "proxy": null
+      },
+      "read_only": true,
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "tmpfs": [
+        "/tmp"
+      ],
+      "user": "61000:61000"
+    },
+    "htpasswd": {
+      "profiles": [
+        "tools"
+      ],
+      "cap_drop": [
+        "ALL"
+      ],
+      "command": null,
+      "entrypoint": [
+        "htpasswd"
+      ],
+      "image": "httpd:2.4-alpine",
+      "network_mode": "none",
+      "read_only": true,
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "user": "61000:61000",
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "/home/devopsy/shop/prod/current/.devopsy/mnt/auth",
+          "target": "/auth",
+          "read_only": true,
+          "bind": {}
+        }
+      ]
+    },
+    "registry": {
+      "cap_drop": [
+        "ALL"
+      ],
+      "command": null,
+      "entrypoint": null,
+      "environment": {
+        "OTEL_TRACES_EXPORTER": "none",
+        "REGISTRY_AUTH": "htpasswd",
+        "REGISTRY_AUTH_HTPASSWD_PATH": "/auth/htpasswd",
+        "REGISTRY_AUTH_HTPASSWD_REALM": "shop-prod",
+        "REGISTRY_HTTP_SECRET": "placeholder",
+        "REGISTRY_LOG_LEVEL": "info",
+        "REGISTRY_STORAGE_DELETE_ENABLED": "true"
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "wget",
+          "-Y",
+          "off",
+          "-q",
+          "-O",
+          "/dev/null",
+          "http://localhost:5000/"
+        ],
+        "interval": "10s",
+        "start_period": "10s",
+        "start_interval": "1s"
+      },
+      "image": "registry:3",
+      "labels": {
+        "": "",
+        "devopsy.data": "true",
+        "devopsy.data.exclude": "auth",
+        "devopsy.data.stop": "own",
+        "devopsy.data.version": "3",
+        "devopsy.import.PROXY_BASE_DOMAIN": "proxy/BASE_DOMAIN",
+        "devopsy.mnt.owner": "user",
+        "traefik.docker.network": "shop-prod_proxy",
+        "traefik.enable": "true",
+        "traefik.http.middlewares.shop-prod_push.basicauth.users": "push:$$2y$$05$$abcdefghijklmnopqrstuu5VZb0FUSrrAj1o9yqUqc9yzRmoTgcXu",
+        "traefik.http.routers.shop-prod_pull.middlewares": "hold@file",
+        "traefik.http.routers.shop-prod_pull.rule": "(Host(`shop.example.net`) || Host(`www.shop.example.net`) || Host(`shop-prod.vm1.example.com`)) \u0026\u0026 (Method(`GET`) || Method(`HEAD`))",
+        "traefik.http.routers.shop-prod_pull.service": "shop-prod_registry",
+        "traefik.http.routers.shop-prod_registry.middlewares": "hold@file,shop-prod_push",
+        "traefik.http.routers.shop-prod_registry.rule": "Host(`shop.example.net`) || Host(`www.shop.example.net`) || Host(`shop-prod.vm1.example.com`)",
+        "traefik.http.routers.shop-prod_registry.service": "shop-prod_registry",
+        "traefik.http.services.shop-prod_registry.loadbalancer.server.port": "5000"
+      },
+      "networks": {
+        "private": null,
+        "proxy": null
+      },
+      "read_only": true,
+      "restart": "unless-stopped",
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "user": "61000:61000",
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "/home/devopsy/shop/prod/current/.devopsy/mnt/registry",
+          "target": "/var/lib/registry",
+          "bind": {}
+        },
+        {
+          "type": "bind",
+          "source": "/home/devopsy/shop/prod/current/.devopsy/mnt/auth",
+          "target": "/auth",
+          "read_only": true,
+          "bind": {}
+        }
+      ]
+    }
+  }
+}

@@ -3,6 +3,8 @@
 package tests
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -15,7 +17,8 @@ const target = "@devopsy@localhost:prod"
 // The template released as to a server, on a scripts host: what only a
 // release does. check refuses a setting before the switch, the previous
 // release staying current; mnt's entries go to Traefik's user on every
-// release; the proxy role is the host's one; a site's import gets the
+// release; the vet runs from the current release, as the admin names it,
+// on the settings its deploy wrote; the proxy role is the host's one; a site's import gets the
 // base domain Traefik exports; --reload applies a changed setting.
 func TestRelease(t *testing.T) {
 	h, dir := project(t, "traefik", nil)
@@ -25,6 +28,14 @@ func TestRelease(t *testing.T) {
 	h.sh(dir, nil, "devopsy "+target+" --release --yes")
 	base := "/home/devopsy/traefik/prod"
 	first := strings.TrimSpace(h.sh(base, nil, "basename $(readlink -f current)/.."))
+
+	whoami, err := os.ReadFile(filepath.Join("testdata", "vet", "whoami-base.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, said, code := h.run("/", map[string]string{"DEVOPSY_DOOR_JOINABLE": "traefik"}, string(whoami), base+"/current/.devopsy/lib/vet"); code != 0 || out != "" {
+		t.Errorf("the vet of the release: exit %d, stdout %q, stderr:\n%s", code, out, said)
+	}
 
 	// mnt's entries are Traefik's user's; a file put there by hand (as
 	// root) is given to it too, by the next activation (the --reload
