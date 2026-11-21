@@ -156,10 +156,11 @@ cap=$(setting hosts-cap)
 
 # The project's id, when it has one, is 16 lowercase hex digits.
 id=${DEVOPSY_DOOR_PROJECT_ID:-}
+hex4='[0-9a-f][0-9a-f][0-9a-f][0-9a-f]'
+# shellcheck disable=SC2254 # the pattern, a glob
 case $id in
-  '') ;;
-  *[!0-9a-f]*) for_admin "$checkname got a project id of no form it knows" ;;
-  *) [ ${#id} -eq 16 ] || for_admin "$checkname got a project id of no form it knows" ;;
+  '' | $hex4$hex4$hex4$hex4) ;;
+  *) for_admin "$checkname got a project id of no form it knows" ;;
 esac
 
 # The file, cut as it is read to what vet.jq reads of it (its name, each

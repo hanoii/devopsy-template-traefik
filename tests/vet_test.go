@@ -415,6 +415,7 @@ devopsy: | the labels a project may set: https://github.com/hanoii/devopsy-templ
 	admin("no id", noID, custom)
 	admin("no live users", door, custom)
 	admin("an id of no form", map[string]string{"DEVOPSY_DOOR_JOINABLE": "traefik", "DEVOPSY_DOOR_PROJECT_ID": "5f3a9c1e"}, refused)
+	admin("an id of 16 characters, not all hex", map[string]string{"DEVOPSY_DOOR_JOINABLE": "traefik", "DEVOPSY_DOOR_PROJECT_ID": "5f3a9c1e7d2b4a6g"}, refused)
 	admin("no JSON", door, "{")
 	h.sh(dir, nil, "mv .devopsy/mnt/vet/resolvers .devopsy/mnt/vet/resolvers.away")
 	admin("a setting gone", door, refused)

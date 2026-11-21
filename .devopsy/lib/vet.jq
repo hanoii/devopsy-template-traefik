@@ -606,13 +606,14 @@ else
       def proved($x):
         ($dns[$x.host].values) as $v
         | any($v[]; .single and .v == $id) and ($x.st != "other" or (any($v[]; .single and .v == $x.line.holder.id) | not));
-      # The project's claims the containers of its other environments serve:
-      # what a judged file never replaces.
+      # The containers of the project's other environments, and the
+      # project's claims they serve: what a judged file never replaces.
+      def otherboxes: [$cs[] | select(same(.owner; $me) and .compose != $N)];
       def otherenvs($cl):
-        [$cs[] | select(same(.owner; $me) and .compose != $N)] as $mine
+        otherboxes as $mine
         | [$cl[] | select(same(.holder; $me)) | .host as $h | select(any($mine[]; any(.hosts[]; . == $h))) | $h];
       def capmsg($cl; $needed; $unchecked):
-        [$cs[] | select(same(.owner; $me) and .compose != $N)] as $mine
+        otherboxes as $mine
         | (reduce ($mine | map(.compose) | unique)[] as $c ({seen: $H, list: []};
             .seen as $seen
             | [$cl[] | select(same(.holder; $me)) | .host | select(. as $h | (any($seen[]; . == $h) | not)
