@@ -339,7 +339,8 @@ func TestVetSettings(t *testing.T) {
 // lib/vet as the door runs it: the file on stdin, its verdict in its exit,
 // only a problems line on stdout, and its messages said through
 // devopsy's --say, each laid out as devopsy's own lines; what the admin
-// must fix exits 2, with nothing on stdout.
+// must fix exits 2, with nothing on stdout; a closed stdout leaves
+// nothing of the file on disk.
 func TestVetScript(t *testing.T) {
 	h, dir := project(t, "vet", map[string]string{"PROXY_BASE_DOMAIN": "vm1.example.com"})
 	h.sh(dir, nil, `devopsy t vet_settings`)
@@ -391,6 +392,14 @@ devopsy: |   traefik.http.services.shop-prod_web.loadbalancer.server.port=<port>
 devopsy: | the labels a project may set: https://github.com/hanoii/devopsy-template-traefik/blob/main/docs/vet.md
 `; said != want {
 		t.Errorf("refused, said:\n%s\nwant:\n%s", said, want)
+	}
+
+	// Its stdout a pipe closed before it prints, as when the door is gone:
+	// the print ends it, and its temporary directory is removed all the
+	// same.
+	if left := h.sh(dir, door, `T=$(mktemp -d) && printf '%s' "$1" >"$T.in" && mkfifo "$T.p" && exec 4<>"$T.p" 5>"$T.p" 4<&- &&
+		{ TMPDIR=$T .devopsy/lib/vet <"$T.in" >&5 2>/dev/null || true; } && ls -A "$T" && rm -rf "$T" "$T.in" "$T.p"`, refused); left != "" {
+		t.Errorf("a vet whose stdout was closed left its temporary directory: %s", left)
 	}
 
 	// The admin's: no id for a custom domain, nor the door's list of live

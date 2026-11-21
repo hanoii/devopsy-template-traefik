@@ -85,11 +85,13 @@ command -v jq >/dev/null 2>&1 ||
   for_admin "$checkname needs jq, which this server lacks" --fix "install jq on this server (Debian's package jq)"
 
 t=$(mktemp -d) || for_admin "$checkname could not make a temporary directory"
-# The bumps vet.jq's verdict asked, on any exit, for_admin's included: the
-# door makes each project's counter greater whatever the exit, and a
-# write may already be on disk.
-bumps=
-trap 'printf "%s" "$bumps"; rm -rf "$t"' EXIT
+# What it prints on stdout, on any exit, for_admin's included: the bumps
+# vet.jq's verdict asked (the door makes each project's counter greater
+# whatever the exit, and a write may already be on disk), then the again
+# or problems line. Printed once the directory is removed: a closed
+# stdout ends the shell at the print.
+stdout=
+trap 'rm -rf "$t"; printf "%s" "$stdout"' EXIT
 # A TERM, the door's first word at its bound or when it is cancelled, ends
 # it through the EXIT trap, in the DNS lookup too (ask_dns); a KILL leaves
 # its directory, which never holds more of the file than vet.jq reads
@@ -375,7 +377,7 @@ problems() {
   problems=$1
 }
 bump() {
-  bumps="${bumps}bump $1 $2
+  stdout="${stdout}bump $1 $2
 "
 }
 
@@ -395,22 +397,19 @@ done
 eval "$out"
 release_lock
 
-# The bumps before the again or problems line, and none again from the
-# EXIT trap.
-case $verdict in
-  admin | again | fornow | problems) ;;
-  *) for_admin "$checkname gave no verdict" ;;
-esac
-printf '%s' "$bumps"
-bumps=
+# The again or problems line after the bumps, printed by the EXIT trap.
 case $verdict in
   admin) exit 2 ;;
   again)
-    echo again
+    stdout="${stdout}again
+"
     exit 3
     ;;
   fornow) exit 3 ;;
+  problems) ;;
+  *) for_admin "$checkname gave no verdict" ;;
 esac
 [ "$problems" != 0 ] || exit 0
-printf 'problems %s\n' "$problems"
+stdout="${stdout}problems $problems
+"
 exit 1
