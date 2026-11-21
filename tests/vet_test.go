@@ -458,6 +458,9 @@ type vetStep struct {
 	held       []string // "<project> <n>": a start holds generation n
 	lockClaims *string  // mnt/claims as another vet writes it while this one asks DNS
 	sayFails   bool     // lib/vet's stderr is /dev/full, so devopsy --say fails
+	// dockerFails: docker's ps or inspect, after its output, exits 1 with
+	// this on stderr.
+	dockerFails map[string]string
 }
 
 // vetBox is a container of the door's: its user, compose project, name
@@ -514,14 +517,20 @@ func siteFile(compose string, hosts ...string) map[string]any {
 // image, and run is the DNS lookup, its hosts after the script and
 // its wait, each answered from the step's records, else with no record,
 // and mnt/claims (FAKE_CLAIMS) replaced by the step's lockclaims first.
+// ps and inspect then exit 1, saying fails.<command> on stderr, when the
+// step has it.
 const fakeDocker = `#!/bin/sh
 s=$FAKE_STEP
 case $1 in
   ps)
     echo "asks containers" >>"$FAKE_LOG"
     awk '{ print "c" NR }' "$s/containers"
+    [ ! -e "$s/fails.ps" ] || { cat "$s/fails.ps" >&2; exit 1; }
     ;;
-  inspect) cat "$s/containers" ;;
+  inspect)
+    cat "$s/containers"
+    [ ! -e "$s/fails.inspect" ] || { cat "$s/fails.inspect" >&2; exit 1; }
+    ;;
   image) ;;
   run)
     while [ "$1" != -c ]; do shift; done
@@ -688,6 +697,9 @@ func runVetCases(t *testing.T, h host, cases []vetCase) []string {
 			}
 			if s.sayFails {
 				put(n+"sayfails", nil)
+			}
+			for cmd, said := range s.dockerFails {
+				put(n+"fails."+cmd, []byte(said))
 			}
 		}
 	}
@@ -1151,6 +1163,26 @@ exit 1
 claims:
   a.example.net shop ` + shopID + `
   t.example.net - - from blog ` + blogID + ` <=2
+`},
+		{name: "a container gone between the listing and its inspect", claims: host + " shop " + shopID + " waiting\n", file: shopFile, steps: []vetStep{
+			{containers: []vetBox{box("blog", "blog-prod", "running", "blog.example.net")}, dockerFails: map[string]string{"inspect": "Error response from daemon: No such container: c2\n"}},
+		},
+			want: `--- 1
+asks containers
+exit 0
+claims:
+  shop.example.net shop ` + shopID + `
+`},
+		{name: "the door's containers unreadable, docker saying nothing", claims: host + " shop " + shopID + " waiting\n", file: shopFile, steps: []vetStep{
+			{containers: []vetBox{box("blog", "blog-prod", "running", "blog.example.net")}, dockerFails: map[string]string{"inspect": ""}},
+		},
+			want: `--- 1
+asks containers
+devopsy: error: this server's check of the project's Traefik labels could not read this server's containers
+devopsy: |
+exit 2
+claims:
+  shop.example.net shop ` + shopID + ` waiting
 `},
 		{name: "DNS failing", file: siteFile("shop-prod", "a.example.net", "b.example.net"), steps: []vetStep{
 			{dns: map[string]string{"a.example.net": "timeout", "b.example.net": "servfail"}},

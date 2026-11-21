@@ -98,7 +98,8 @@ trap 'exit 143' TERM
 
 # containers FILE: the door's containers, running or not, one JSON object
 # a line (name, state, labels). One gone between the listing and its
-# inspect is left out.
+# inspect is left out: a failed inspect passes only when it said why, and
+# every line it said is a container's gone.
 containers() {
   ids=$(docker ps -aq --filter label=devopsy.door 2>"$t/err") ||
     for_admin "$checkname could not list this server's containers" "$(cat "$t/err")"
@@ -106,7 +107,7 @@ containers() {
   [ -n "$ids" ] || return 0
   # shellcheck disable=SC2016,SC2086 # docker's template; the ids, a word each
   docker inspect --format '{"name":{{json .Name}},"state":{{json .State.Status}},"labels":{{json .Config.Labels}}}' $ids >"$1" 2>"$t/err" ||
-    ! grep -qv 'No such' "$t/err" ||
+    { [ -s "$t/err" ] && ! grep -qv 'No such' "$t/err"; } ||
     for_admin "$checkname could not read this server's containers" "$(cat "$t/err")"
 }
 
