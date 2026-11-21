@@ -20,10 +20,22 @@
 # resolved once, so a run reads one release's lib and its mnt/ throughout,
 # and a rollback of Traefik rolls its vet back. The host's own jq, with a
 # PATH of its own, since the door's environment is the deploy user's.
+#
+# --tools lists the host's tools it needs that are missing, for Traefik's
+# check.
 set -eu
 PATH=/usr/local/bin:/usr/bin:/bin
 LC_ALL=C
 export PATH LC_ALL
+
+# The host's tools it runs, besides devopsy.
+tools='jq flock'
+if [ "${1:-}" = --tools ]; then
+  for tool in $tools; do
+    command -v "$tool" >/dev/null 2>&1 || echo "$tool"
+  done
+  exit 0
+fi
 
 lib=$(cd -P -- "$(dirname -- "$0")" && pwd)
 settings=$lib/../mnt/vet

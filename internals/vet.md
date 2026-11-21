@@ -20,10 +20,10 @@
 - Keep `lib/vet.jq` to jq 1.6, Debian 12's, and test it on 1.6 and the latest: devopsy-server installs the distribution's jq.
 - Write `lib/vet.jq`'s verdict as a script of `say`, `admin` and a last `problems <n>`, words quoted by `@sh`, for `lib/vet` to evaluate, and refuse as the admin's a jq that fails or prints nothing: sh has no pipefail, and a jq failing in a pipe would read as a file with no labels.
 - Exit 0 to allow, 1 for a refusal of the project's with one `problems <n>` line on stdout, and 2 for one of the admin's with nothing on stdout: the door reads stdout strictly and takes any other line for a broken vet.
-- Set the vet's own `PATH`, the directories `check_vet_tools` looks in, and `LC_ALL=C`: the door's environment is the deploy user's.
+- Set the vet's own `PATH` and `LC_ALL=C`, and list its host tools in `lib/vet` alone, which `check_vet_tools` asks (`lib/vet --tools`): the door's environment is the deploy user's.
 - Resolve the vet's directory once (`cd -P`) and read `mnt/vet/` beside it: one run reads one release's program and settings, and a rollback of Traefik rolls the vet back.
 - Read the server's settings from `mnt/vet/`, which `vet_settings` writes at each `deploy`, never from `.env`: `.env` may hold a change not yet deployed.
-- Keep `vet_entrypoints` and `vet_resolvers` to what `compose.yaml` defines for sites (`TestVetSettings`): a router naming one Traefik lacks gets nothing, which Traefik only logs.
+- Keep `site_entrypoints` and `resolvers` (`lib/common.sh`, `check_settings`'s too) to what `compose.yaml` defines for sites (`TestVetSettings`): a router naming one Traefik lacks gets nothing, which Traefik only logs.
 
 ## Its messages
 
