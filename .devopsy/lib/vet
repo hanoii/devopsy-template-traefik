@@ -86,6 +86,10 @@ t=$(mktemp -d) || for_admin "$checkname could not make a temporary directory"
 # write may already be on disk.
 bumps=
 trap 'printf "%s" "$bumps"; rm -rf "$t"' EXIT
+# A TERM, the door's first word at its bound or when it is cancelled, ends
+# it through the EXIT trap; a KILL leaves its directory, which never holds
+# more of the file than vet.jq reads (below).
+trap 'exit 143' TERM
 
 # containers FILE: the door's containers, running or not, one JSON object
 # a line (name, state, labels). One gone between the listing and its
@@ -143,12 +147,17 @@ case $id in
   *) [ ${#id} -eq 16 ] || for_admin "$checkname got a project id of no form it knows" ;;
 esac
 
-# The file, read again by each run of vet.jq, and what vet.jq has asked
-# for so far: the live users, mnt/claims as read for this judgement and
-# as it is now (disk), the DNS answers, the door's containers (for the
-# cap, and for the clear, read after the probes), the counters, the
-# probes.
-cat >"$t/file"
+# The file, cut as it is read to what vet.jq reads of it (its name, each
+# service's labels, each network's name and external), so nothing else
+# of it, the environment's values among it, is ever on disk; read again
+# by each run of vet.jq. Then what vet.jq has asked for so far: the live
+# users, mnt/claims as read for this judgement and as it is now (disk),
+# the DNS answers, the door's containers (for the cap, and for the
+# clear, read after the probes), the counters, the probes.
+# shellcheck disable=SC2016 # jq's program
+jq -c 'def each(f): if type == "object" then map_values(if type == "object" then f else null end) else null end;
+  {name: .name, services: (.services | each({labels: .labels})), networks: (.networks | each({name: .name, external: .external}))}' \
+  >"$t/file" 2>"$t/jqerr" || for_admin "$checkname failed: jq could not read the file" "$(cat "$t/jqerr")"
 for f in users claims disk dns containers containers2 counters probes; do : >"$t/$f"; done
 state=false
 havec=false

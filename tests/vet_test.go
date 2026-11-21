@@ -1190,8 +1190,76 @@ for a; do
 done
 [ -n "$n" ] && [ "$ok" = true ] || exit 99
 [ ! -e "/answers/$n.rc" ] || exit "$(cat "/answers/$n.rc")"
+[ ! -e "/answers/$n.sleep" ] || sleep "$(cat "/answers/$n.sleep")"
 if [ -e "/answers/$n" ]; then cat "/answers/$n"; else printf '{"Status":3}'; fi
 `
+
+// vetStub builds the curl image's stub (stubCurl) on h as image, with
+// answers (host: the TXT value, an exit as "rc <n>", or a wait as "sleep
+// <seconds>" before no record), and names it to the vet of the project in
+// dir.
+func vetStub(h host, dir, image string, answers map[string]string) {
+	h.t.Helper()
+	var files []string
+	for host, a := range answers {
+		if rc, ok := strings.CutPrefix(a, "rc "); ok {
+			files = append(files, "_devopsy."+host+".rc", rc)
+		} else if s, ok := strings.CutPrefix(a, "sleep "); ok {
+			files = append(files, "_devopsy."+host+".sleep", s)
+		} else {
+			files = append(files, "_devopsy."+host, fmt.Sprintf(`{"Status":0,"Answer":[{"name":"_devopsy.%s.","type":16,"TTL":300,"data":"\"%s\""}]}`, host, a))
+		}
+	}
+	h.sh(dir, nil, `image=$1 && d=$(mktemp -d) && mkdir "$d/answers" && printf '%s' "$2" >"$d/curl" && chmod 755 "$d/curl" && shift 2 &&
+		while [ $# -ge 2 ]; do printf '%s' "$2" >"$d/answers/$1"; shift 2; done &&
+		printf 'FROM busybox:1.37\nCOPY curl /usr/local/bin/curl\nCOPY answers /answers\n' >"$d/Dockerfile" &&
+		docker build -q -t "$image" "$d" >/dev/null && rm -rf "$d" && echo "$image" >.devopsy/mnt/vet/curl-image`,
+		append([]string{image, stubCurl}, files...)...)
+}
+
+// A vet the door kills, its process group with SIGKILL at its bound or
+// when a release is cancelled, here in the middle of its DNS lookup,
+// leaves nothing of the project's environment on disk: its temporary
+// directory, which its EXIT trap removes only when it runs, holds no
+// more of the file than vet.jq reads.
+func TestVetKilled(t *testing.T) {
+	h, dir := project(t, "vetkilled", map[string]string{"PROXY_BASE_DOMAIN": "vm1.example.com"})
+	h.sh(dir, nil, `devopsy t vet_settings`)
+	door := "/home/devopsy/vetkilleddoor"
+	h.sh("/", nil, `rm -rf "$1" && mkdir -p "$1/generations" && printf '%s\n' "$2" >"$1/live-users"`, door, "devopsy-shop shop "+shopID)
+	const image = "vet-doh-stub:killed"
+	t.Cleanup(func() {
+		_, _ = docker("exec", h.name, "sh", "-c", `docker rm -f $(docker ps -aq --filter ancestor="$1") >/dev/null 2>&1; docker image rm -f "$1" >/dev/null 2>&1; true`, "sh", image)
+	})
+	const host = "slow.example.net"
+	vetStub(h, dir, image, map[string]string{host: "sleep 600"})
+	f := siteFile("shop-prod", host)
+	f["services"].(map[string]any)["web"].(map[string]any)["environment"] = map[string]any{"APP_SECRET": "s3cret-of-shop"}
+	data, err := json.Marshal(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{"DEVOPSY_DOOR_PROJECT": "shop", "DEVOPSY_DOOR_PROJECT_ID": shopID, "DEVOPSY_DOOR_JOINABLE": "traefik",
+		"DEVOPSY_DOOR_USERS": door + "/live-users", "DEVOPSY_DOOR_GENERATIONS": door + "/generations"}
+	// Killed as the door kills it once its lookup's container runs; then
+	// nothing of the file may be left in its TMPDIR.
+	out, said, code := h.run(dir, env, string(data), `T=$(mktemp -d)
+cat >"$T.in"
+TMPDIR=$T setsid .devopsy/lib/vet <"$T.in" >/dev/null 2>"$T.err" &
+p=$!
+i=0
+until [ -n "$(docker ps -q --filter ancestor="$1")" ]; do i=$((i + 1)); [ "$i" -lt 400 ] || { cat "$T.err" >&2; exit 3; }; sleep 0.05; done
+kill -9 "-$p" || exit 4
+wait "$p" 2>/dev/null
+rm -f "$T.in" "$T.err"
+rc=0
+grep -rl s3cret-of-shop "$T" && rc=1
+rm -rf "$T"
+exit "$rc"`, image)
+	if code != 0 {
+		t.Errorf("a vet killed by its process group left the project's environment on disk (exit %d): %s%s", code, out, said)
+	}
+}
 
 // doorRun is the door's part around a vet, as devopsy's door does it:
 // the file on stdin, given to each run of the vet ($1); after each run,
@@ -1250,25 +1318,7 @@ func TestVetDomains(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = docker(append([]string{"exec", h.name, "sh", "-c", `docker rm -f "$@" >/dev/null 2>&1; docker image rm -f vet-doh-stub:1 >/dev/null 2>&1; pkill -f 'sleep 600[1]'; groupdel devopsy-projects; true`, "sh"}, made...)...)
 	})
-
-	// stub builds the curl image's stub with answers (host: the TXT value,
-	// or an exit as "rc <n>") and names it to the vet.
-	stub := func(answers map[string]string) {
-		t.Helper()
-		var files []string
-		for host, a := range answers {
-			if rc, ok := strings.CutPrefix(a, "rc "); ok {
-				files = append(files, "_devopsy."+host+".rc", rc)
-			} else {
-				files = append(files, "_devopsy."+host, fmt.Sprintf(`{"Status":0,"Answer":[{"name":"_devopsy.%s.","type":16,"TTL":300,"data":"\"%s\""}]}`, host, a))
-			}
-		}
-		h.sh(dir, nil, `d=$(mktemp -d) && mkdir "$d/answers" && printf '%s' "$1" >"$d/curl" && chmod 755 "$d/curl" && shift &&
-			while [ $# -ge 2 ]; do printf '%s' "$2" >"$d/answers/$1"; shift 2; done &&
-			printf 'FROM busybox:1.37\nCOPY curl /usr/local/bin/curl\nCOPY answers /answers\n' >"$d/Dockerfile" &&
-			docker build -q -t vet-doh-stub:1 "$d" >/dev/null && rm -rf "$d" && echo vet-doh-stub:1 >.devopsy/mnt/vet/curl-image`,
-			append([]string{stubCurl}, files...)...)
-	}
+	stub := func(answers map[string]string) { vetStub(h, dir, "vet-doh-stub:1", answers) }
 	env := func(project, id string) map[string]string {
 		return map[string]string{"DEVOPSY_DOOR_PROJECT": project, "DEVOPSY_DOOR_PROJECT_ID": id, "DEVOPSY_DOOR_JOINABLE": "traefik",
 			"DEVOPSY_DOOR_USERS": door + "/live-users", "DEVOPSY_DOOR_GENERATIONS": door + "/generations"}
