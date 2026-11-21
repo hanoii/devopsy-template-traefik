@@ -163,7 +163,8 @@ or release the domain becomes its own, and from then on:
 - every start of the old project's from a compose file that serves the
   domain is refused, a release, a rollback or a one-off command of a
   service that does not serve it included, while its running site goes
-  on serving the domain;
+  on serving the domain, the refusal saying that the domain is no
+  longer the project's until the new project's site serves it;
 - the new project's starts are refused until the old project has
   released without the domain and removed its stopped containers that
   still name it, and until any command of the old project's begun before

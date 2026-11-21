@@ -775,7 +775,8 @@ func runVetCases(t *testing.T, h host, cases []vetCase) []string {
 // once its TXT record holds the project's id; it moves to another project
 // on that one's record, once no start of the old holder's begun before
 // the move still runs and no container of another project's serves it;
-// the old holder's starts are refused from the move on; the cap drops
+// the old holder's starts are refused from the move on, told the domain
+// is no longer its own while the new holder waits on it; the cap drops
 // what no environment serves, as tombstones a next claimant waits on,
 // which go once no start of the dropper's from before the drop runs.
 func TestVetClaims(t *testing.T) {
@@ -844,10 +845,15 @@ exit 1
 claims:
   shop.example.net shop ` + shopID + `
 `},
-		{name: "a move, the old holder's containers running, stopped, gone", claims: host + " blog " + blogID + "\n", file: shopFile, steps: []vetStep{
+		// The old holder is told the domain is no longer its own for as long
+		// as the new holder waits on it, its entry drained or not, and reads
+		// it as another project's once the new holder no longer waits.
+		{name: "a move, the old holder's containers running, stopped, gone, and its starts meanwhile", claims: host + " blog " + blogID + "\n", file: shopFile, steps: []vetStep{
 			{dns: map[string]string{host: shopID}, containers: []vetBox{box("blog", "blog-prod", "running", host)}},
+			{project: "blog", file: blogFile, dns: map[string]string{host: shopID}, containers: []vetBox{box("blog", "blog-prod", "running", host)}},
 			{containers: []vetBox{box("blog", "blog-prod", "exited", host), box("shop", "shop-prod", "running", host)}},
 			{},
+			{project: "blog", file: blogFile, dns: map[string]string{host: shopID}},
 		},
 			want: `--- 1
 asks dns shop.example.net
@@ -860,16 +866,30 @@ asks containers
 devopsy: error: shop.example.net cannot go live here yet: project blog's containers are still set to serve it
 exit 3
 claims:
-  shop.example.net shop ` + shopID + ` waiting
+  shop.example.net shop ` + shopID + ` waiting passed blog ` + blogID + `
 --- 2
+asks dns shop.example.net
+devopsy: error: service web: shop.example.net is no longer this project's: its DNS record now names another project on this server
+problems 1
+exit 1
+claims:
+  shop.example.net shop ` + shopID + ` waiting passed blog ` + blogID + `
+--- 3
 asks containers
 devopsy: error: shop.example.net cannot go live here yet: project blog's containers are still set to serve it
 exit 3
 claims:
-  shop.example.net shop ` + shopID + ` waiting
---- 3
+  shop.example.net shop ` + shopID + ` waiting passed blog ` + blogID + `
+--- 4
 asks containers
 exit 0
+claims:
+  shop.example.net shop ` + shopID + `
+--- 5
+asks dns shop.example.net
+devopsy: error: shop.example.net is in use by another project on this server
+problems 1
+exit 1
 claims:
   shop.example.net shop ` + shopID + `
 `},
@@ -881,7 +901,7 @@ asks dns shop.example.net
 bump blog 0
 exit 2
 claims:
-  shop.example.net shop ` + shopID + ` waiting from blog ` + blogID + ` <=0
+  shop.example.net shop ` + shopID + ` waiting passed blog ` + blogID + ` from blog ` + blogID + ` <=0
 `},
 		{name: "the old holder's starts after the move", claims: host + " shop " + shopID + " waiting from blog " + blogID + " <=0\n", file: blogFile, steps: []vetStep{
 			{project: "blog", dns: map[string]string{host: shopID}},
@@ -943,7 +963,7 @@ exit 3
 devopsy: error: shop.example.net cannot go live here yet: project blog is in the middle of a command begun before the domain became this project's
 exit 3
 claims:
-  shop.example.net shop ` + shopID + ` waiting from blog ` + blogID + ` <=3
+  shop.example.net shop ` + shopID + ` waiting passed blog ` + blogID + ` from blog ` + blogID + ` <=3
 --- 2
 asks containers
 exit 0
@@ -983,7 +1003,7 @@ exit 3
 devopsy: error: shop.example.net cannot go live here yet: project blog is in the middle of a command begun before the domain became this project's
 exit 3
 claims:
-  shop.example.net news ` + newsID + ` waiting from blog ` + blogID + ` <=3
+  shop.example.net news ` + newsID + ` waiting passed shop ` + shopID + ` from blog ` + blogID + ` <=3
 --- 2
 asks containers
 exit 0
@@ -1581,7 +1601,7 @@ devopsy: | `+host+` is verified as this project's, and nothing has to change for
 devopsy: | try again once that command has ended, usually within minutes: trying again does no harm
 devopsy: | if it never ends, the server's admin can end it
 `)
-	claims(host + " blog " + blogID + " waiting from shop " + shopID + " <=0\n")
+	claims(host + " blog " + blogID + " waiting passed shop " + shopID + " from shop " + shopID + " <=0\n")
 	if got := h.sh("/", nil, `cat "$1/generations/shop/counter"`, door); got != "1\n" {
 		t.Errorf("shop's counter after the bump: %q", got)
 	}
@@ -1594,7 +1614,7 @@ devopsy: | until then `+host+` keeps answering from shop's site, and this enviro
 devopsy: | it goes live here the first time after shop has released without `+host+`: trying again does no harm
 devopsy: | if shop never does, the server's admin can take those containers down
 `)
-	claims(host + " blog " + blogID + " waiting\n")
+	claims(host + " blog " + blogID + " waiting passed shop " + shopID + "\n")
 	h.sh("/", nil, `docker rm -f vd-shop-web >/dev/null`)
 	vet("the move done", blog, file("blog-prod", host), 0, "", "")
 	claims(host + " blog " + blogID + "\n")

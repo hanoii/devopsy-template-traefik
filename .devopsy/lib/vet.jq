@@ -279,10 +279,17 @@ def parseusers:
   [textlines[] | fields | if length == 3 and (.[1] | validname) and (.[2] | isid) then {user: .[0], p: .[1], id: .[2]} else null end]
   | if any(.[]; . == null) then null else . end;
 
-# mnt/claims, `host project id [waiting] [from <project> <id> [<=n]]...`
-# lines, a tombstone's `host - - from ...`: an array of {host, holder
-# ({p, id}, null for a tombstone), waiting, from: [{p, id, e}]}, e null
-# for an entry not stamped yet; null when a line is of no such form.
+# mnt/claims, `host project id [waiting [passed <project> <id>]...]
+# [from <project> <id> [<=n]]...` lines, a tombstone's `host - - from
+# ...`: an array of {host, holder ({p, id}, null for a tombstone),
+# waiting, passed: [{p, id}], the projects a waiting line's host passed
+# from, from: [{p, id, e}]}, e null for an entry not stamped yet; null
+# when a line is of no such form.
+def parsepassed:
+  if length >= 3 and .[0] == "passed" and (.[1] | validname) and (.[2] | isid)
+  then (.[3:] | parsepassed) as $n | {passed: ([{p: .[1], id: .[2]}] + $n.passed), rest: $n.rest}
+  else {passed: [], rest: .}
+  end;
 def parsefrom:
   if length == 0 then []
   elif .[0] == "from" and length >= 3 and (.[1] | validname) and (.[2] | isid) then
@@ -295,11 +302,11 @@ def parsefrom:
 def parseclaim:
   fields as $w
   | if ($w | length) < 3 or ($w[0] | hostname | not) then null
-    else ($w[3:] | if .[0] == "waiting" then {waiting: true, rest: .[1:]} else {waiting: false, rest: .} end) as $r
+    else ($w[3:] | if .[0] == "waiting" then {waiting: true} + (.[1:] | parsepassed) else {waiting: false, passed: [], rest: .} end) as $r
     | ($r.rest | parsefrom) as $from
     | if any($from[]; . == null) then null
-      elif $w[1] == "-" and $w[2] == "-" then (if $r.waiting or ($from | length) == 0 then null else {host: $w[0], holder: null, waiting: false, from: $from} end)
-      elif ($w[1] | validname) and ($w[2] | isid) then {host: $w[0], holder: {p: $w[1], id: $w[2]}, waiting: $r.waiting, from: $from}
+      elif $w[1] == "-" and $w[2] == "-" then (if $r.waiting or ($from | length) == 0 then null else {host: $w[0], holder: null, waiting: false, passed: [], from: $from} end)
+      elif ($w[1] | validname) and ($w[2] | isid) then {host: $w[0], holder: {p: $w[1], id: $w[2]}, waiting: $r.waiting, passed: $r.passed, from: $from}
       else null
       end
     end;
@@ -307,7 +314,8 @@ def parseclaims:
   [textlines[] | parseclaim]
   | if any(.[]; . == null) or (map(.host) | length) != (map(.host) | unique | length) then null else . end;
 def claimline:
-  ([.host] + (if .holder != null then [.holder.p, .holder.id] else ["-", "-"] end) + (if .waiting then ["waiting"] else [] end)
+  ([.host] + (if .holder != null then [.holder.p, .holder.id] else ["-", "-"] end)
+   + (if .waiting then ["waiting"] + [.passed[] | "passed", .p, .id] else [] end)
    + [.from[] | ["from", .p, .id] + (if .e == null then [] else ["<=\(.e)"] end) | .[]])
   | join(" ");
 def claimstext: sort_by(.host) | map(claimline + "\n") | join("");
@@ -657,7 +665,7 @@ else
                        elif (.host as $h | $dns | has($h) | not) then "changed"
                        elif ($dns[.host].ok | not) then (if $dns[.host].status then "dnsdomain" else "dnsfail" end)
                        elif proved(.) then (if .st == "other" then "move" else "claim" end)
-                       elif .st == "other" then (if any(.line.from[]; same(.; $me)) then "nolonger" else "inuse" end)
+                       elif .st == "other" then (if any(.line.from[], .line.passed[]; same(.; $me)) then "nolonger" else "inuse" end)
                        else "unverified"
                        end)}]}
                   end
@@ -665,16 +673,18 @@ else
           end;
 
       # At any write: an entry of no live project's, or naming its line's
-      # holder, goes; a holder no live project's leaves a tombstone of the
-      # line's entries, and a tombstone with none goes.
+      # holder, goes, a project the host passed from too; a holder no live
+      # project's leaves a tombstone of the line's entries, and a tombstone
+      # with none goes.
       def tidy:
-        map(.from |= map(select(islive(.)))
-          | if .holder != null and (islive(.holder) | not) then .holder = null | .waiting = false else . end
-          | .holder as $o | .from |= map(select(same(.; $o) | not)))
+        map(.from |= map(select(islive(.))) | .passed |= map(select(islive(.)))
+          | if .holder != null and (islive(.holder) | not) then .holder = null | .waiting = false | .passed = [] else . end
+          | .holder as $o | .from |= map(select(same(.; $o) | not)) | .passed |= map(select(same(.; $o) | not)))
         | map(select(.holder != null or (.from | length) > 0));
 
       # The claims after the plan: taken on a proof, the old holder's entry
-      # appended unstamped, the tombstone's entries kept; over the cap, the
+      # appended unstamped and the old holder kept among those the host
+      # passed from, the tombstone's entries kept; over the cap, the
       # project's claims the file and its other environments do not serve
       # dropped to tombstones that name it. fresh: a new unstamped entry,
       # which is written before its counter is read.
@@ -682,13 +692,14 @@ else
         reduce ($p.hosts[] | select(.o == "claim" or .o == "move")) as $x ($cl | tidy | byhost;
           .[$x.host] as $l
           | .[$x.host] = {host: $x.host, holder: $me, waiting: true,
+              passed: ((if $l == null or $l.holder == null then [] else $l.passed + [$l.holder] end) | map(select(same(.; $me) | not)) | uniq),
               from: ((if $l == null then [] else $l.from + (if $l.holder != null then [$l.holder + {e: null}] else [] end) end)
                      | map(select(same(.; $me) | not)))})
         | [.[]] as $after
         | [$after[] | select(same(.holder; $me)) | .host] as $mineafter
         | (if ($mineafter | length) > $capn and $p.needed != null then [$mineafter[] | select(. as $h | any($p.needed[]; . == $h) | not)] else [] end) as $drops
         | {claims: [$after[] | .host as $h
-             | if any($drops[]; . == $h) then {host: .host, holder: null, waiting: false, from: (.from + [$me + {e: null}])} else . end],
+             | if any($drops[]; . == $h) then {host: .host, holder: null, waiting: false, passed: [], from: (.from + [$me + {e: null}])} else . end],
            drops: $drops,
            fresh: (any($p.hosts[]; .o == "move") or ($drops | length) > 0)};
 
@@ -812,7 +823,7 @@ else
                     def swaps($h): [($cs2 // [])[] | select(same(.owner; $me) and (.bad | not)) | .compose as $cmp | .hosts[] | select(. != $h) as $g
                       | $d[] | select(.host == $g and .holder != null and (same(.holder; $me) | not))
                       | {host: $g, holder: .holder.p, compose: $cmp, here: ($cmp == $N)}] | unique_by(.host);
-                    [$d[] | if (.host as $h | $cand | any(.[]; . == $h)) and (blockers(.host) | length) == 0 then .waiting = false else . end] as $final
+                    [$d[] | if (.host as $h | $cand | any(.[]; . == $h)) and (blockers(.host) | length) == 0 then .waiting = false | .passed = [] else . end] as $final
                     | [$d[] | select(mywait) | .host as $h
                        | (blockers($h)) as $b
                        | {host: $h,
