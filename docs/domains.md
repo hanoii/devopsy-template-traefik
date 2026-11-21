@@ -28,7 +28,7 @@ devopsy sets) under the base domain, beside its own domains:
 labels:
   - devopsy.import.PROXY_BASE_DOMAIN=proxy/BASE_DOMAIN
   - traefik.enable=true
-  - traefik.http.routers.whoami-prod.rule=Host(`whoami-prod.vm1.example.com`) || Host(`example.org`)
+  - traefik.http.routers.whoami-prod_web.rule=Host(`whoami-prod.vm1.example.com`) || Host(`example.org`)
 ```
 
 How the project builds that rule for each environment is its own choice.

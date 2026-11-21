@@ -113,13 +113,15 @@ services:
     image: traefik/whoami:v1.12
     labels:
       - traefik.enable=true
-      - traefik.http.routers.myapp.rule=Host(`example.com`)
+      - traefik.http.routers.myapp_web.rule=Host(`example.com`)
       # The network Traefik reaches it on.
       - traefik.docker.network=${COMPOSE_PROJECT_NAME:-myapp}_proxy
       # Visitors wait through the app's stops (docs/hold.md).
-      - traefik.http.routers.myapp.middlewares=hold@file
-      # Only needed when the container exposes several ports.
-      - traefik.http.services.myapp.loadbalancer.server.port=80
+      - traefik.http.routers.myapp_web.middlewares=hold@file
+      # Its service by name: one Traefik makes up (<service>-<project>)
+      # could be another project's name too, and same-named services
+      # share their servers.
+      - traefik.http.services.myapp_web.loadbalancer.server.port=80
     networks: [private, proxy]
   database:
     image: mariadb:11.8
