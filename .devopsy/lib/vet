@@ -70,8 +70,15 @@ fi
 
 # What only the admin can fix: said, then exit 2, so the door adds its
 # code for the project user to pass on. Without devopsy to say it with,
-# a line of the same form.
+# a line of the same form. An empty detail, what a tool that failed
+# saying nothing said, is left out.
 for_admin() {
+  n=$#
+  while [ "$n" -gt 0 ]; do
+    [ -z "$1" ] || set -- "$@" "$1"
+    shift
+    n=$((n - 1))
+  done
   if command -v devopsy >/dev/null 2>&1; then
     devopsy --say error "$@" >&2 || true
   else

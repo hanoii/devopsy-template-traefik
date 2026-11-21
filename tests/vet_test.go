@@ -1188,7 +1188,6 @@ claims:
 			want: `--- 1
 asks containers
 devopsy: error: this server's check of the project's Traefik labels could not read this server's containers
-devopsy: |
 exit 2
 claims:
   shop.example.net shop ` + shopID + ` waiting
