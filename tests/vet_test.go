@@ -1103,6 +1103,18 @@ exit 0
 claims:
   shop.example.net shop ` + shopID + `
 `},
+		{name: "a counter of 18 digits, as the door writes one", claims: host + " shop " + shopID + " waiting from blog " + blogID + "\n", counters: "blog 999999999999999998\n", file: shopFile, steps: []vetStep{
+			{},
+		},
+			want: `--- 1
+bump blog 999999999999999998
+exit 1
+(the door runs it again)
+asks containers
+exit 0
+claims:
+  shop.example.net shop ` + shopID + `
+`},
 		{name: "a project added again, with a new id", claims: host + " shop 0000000000000001 from blog 0000000000000002 <=1\n", file: shopFile, steps: []vetStep{
 			{dns: map[string]string{host: "0000000000000001"}},
 			{dns: map[string]string{host: shopID}},

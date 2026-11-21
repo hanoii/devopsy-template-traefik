@@ -278,8 +278,9 @@ read_counters() {
     c=
     if [ -e "$gens/$p/counter" ]; then
       c=$(cat -- "$gens/$p/counter") || for_admin "$checkname cannot read $gens/$p/counter"
-      case $c in '' | *[!0-9]*) for_admin "$checkname found a counter of no form it knows ($gens/$p/counter)" ;; esac
-      [ ${#c} -le 15 ] || for_admin "$checkname found a counter of no form it knows ($gens/$p/counter)"
+      # As the door writes one (parseDecimal): digits, no leading zero, 18 at most.
+      case $c in '' | *[!0-9]* | 0?*) for_admin "$checkname found a counter of no form it knows ($gens/$p/counter)" ;; esac
+      [ ${#c} -le 18 ] || for_admin "$checkname found a counter of no form it knows ($gens/$p/counter)"
     fi
     printf '%s %s\n' "$p" "$c" >>"$t/counters"
   done

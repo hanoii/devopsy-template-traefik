@@ -129,8 +129,11 @@ def textlines: split("\n") | map(select(length > 0));
 def fields: split(" ") | map(select(length > 0));
 # A project's id: 16 lowercase hex digits.
 def isid: type == "string" and length == 16 and all(explode[]; isdigit or (. >= 97 and . <= 102));
-# A generation's number as the files write it, small enough for jq's numbers.
-def isnumber: digits and length <= 15;
+# A generation's number as the door writes it (parseDecimal): digits, no
+# leading zero, 18 at most. Kept as text, compared by gt, since jq 1.6's
+# numbers hold no more than 15 or so digits exactly.
+def isnumber: digits and length <= 18 and ((startswith("0") | not) or . == "0");
+def gt($a; $b): ($a | length) > ($b | length) or (($a | length) == ($b | length) and $a > $b);
 
 # Labels' problems: each an object with its type (t), its service (svc)
 # and what its message needs, in the file's order of services and labels,
@@ -282,7 +285,7 @@ def parsefrom:
   if length == 0 then []
   elif .[0] == "from" and length >= 3 and (.[1] | validname) and (.[2] | isid) then
     if length >= 4 and (.[3] | startswith("<=")) then
-      (if (.[3][2:] | isnumber) then [{p: .[1], id: .[2], e: (.[3][2:] | tonumber)}] + (.[4:] | parsefrom) else [null] end)
+      (if (.[3][2:] | isnumber) then [{p: .[1], id: .[2], e: .[3][2:]}] + (.[4:] | parsefrom) else [null] end)
     else [{p: .[1], id: .[2], e: null}] + (.[3:] | parsefrom)
     end
   else [null]
@@ -330,7 +333,7 @@ def parsedns($wait):
 
 # Counters, `project n` lines (n empty for a missing file, read as 0),
 # and probes, `project n held|free` lines: by project, and by "project n".
-def parsecounters: reduce (textlines[] | fields) as $f ({}; .[$f[0]] = (if ($f | length) > 1 then ($f[1] | tonumber) else 0 end));
+def parsecounters: reduce (textlines[] | fields) as $f ({}; .[$f[0]] = (if ($f | length) > 1 then $f[1] else "0" end));
 def parseprobes: reduce (textlines[] | fields) as $f ({}; .["\($f[0]) \($f[1])"] = $f[2]);
 
 # A container of the door's, from lib/vet's `docker inspect` (name, state,
@@ -775,14 +778,14 @@ else
         | if ($missc | length) > 0 then {next: (["counters"] + $missc)}
           else
             [$c[] | .from |= map(if .e == null then .e = $C[.p] else . end)] as $s
-            | ([$s[] | select(mywait or .holder == null) | .from[] | select($C[.p] > .e) | {p, e}] | unique) as $probes
+            | ([$s[] | select(mywait or .holder == null) | .from[] | select(gt($C[.p]; .e)) | {p, e}] | unique) as $probes
             | [$probes[] | select(("\(.p) \(.e)") as $k | $PR | has($k) | not)] as $missp
             | if ($missp | length) > 0 then {next: (["probe"] + [$missp[] | .p, (.e | tostring)])}
               else
-                def drained: $C[.p] > .e and $PR["\(.p) \(.e)"] == "free";
+                def drained: gt($C[.p]; .e) and $PR["\(.p) \(.e)"] == "free";
                 [$s[] | if mywait or .holder == null then .from |= map(select(drained | not)) else . end
                   | select(.holder != null or (.from | length) > 0)] as $d
-                | ([$d[] | select(.holder == null) | .from[] | select($C[.p] <= .e) | {p, e}] | unique) as $drains
+                | ([$d[] | select(.holder == null) | .from[] | select(gt($C[.p]; .e) | not) | {p, e}] | unique) as $drains
                 | [$d[] | select(mywait and (.from | length) == 0) | .host] as $cand
                 | if ($cand | length) > 0 and $cs2 == null then {next: ["containers2"]}
                   else
@@ -797,8 +800,8 @@ else
                     | [$d[] | select(mywait) | .host as $h
                        | (blockers($h)) as $b
                        | {host: $h,
-                          pending: [.from[] | select($C[.p] <= .e)],
-                          held: ([.from[] | select($C[.p] > .e) | .p] | unique),
+                          pending: [.from[] | select(gt($C[.p]; .e) | not)],
+                          held: ([.from[] | select(gt($C[.p]; .e)) | .p] | unique),
                           blocked: (if (.from | length) == 0 then [$b[] | select(.bad | not)] else [] end),
                           bad: ((.from | length) == 0 and any($b[]; .bad))}
                        | .swaps = (if (.blocked | length) > 0 then swaps($h) else [] end)

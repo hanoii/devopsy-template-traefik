@@ -36,6 +36,7 @@
 
 - Pass every value to jq through `--arg`, never spliced into the program.
 - Keep `lib/vet.jq` to jq 1.6, Debian 12's, and test it on 1.6 and the latest: devopsy-server installs the distribution's jq.
+- Take a generation's number in the door's form (`parseDecimal`, up to 18 digits, no leading zero) and compare numbers as text (`gt`): jq 1.6's numbers hold only about 15 digits exactly.
 - Keep every decision in `lib/vet.jq`, which reads and writes nothing: it asks for each thing it needs (`next ...`, its arguments optional through `$ARGS.named`) and `lib/vet` runs it again with it, in phases, so the claims' logic is tested in tables of starts with only Docker faked (`TestVetClaims`, `runVetCases`).
 - Write `lib/vet.jq`'s verdict as a script of `write_claims`, `say`, `bump`, `admin`, `again` and a last `problems <n>`, words quoted by `@sh`, for `lib/vet` to evaluate, and refuse as the admin's a jq that fails or prints nothing: sh has no pipefail, and a jq failing in a pipe would read as a file with no labels.
 - Exit 0 to allow, 1 for a refusal of the project's with one `problems <n>` line on stdout or for a run that asks to be run again (`again`), and 2 for one of the admin's, the `bump <project> <n>` lines on stdout on any exit and nothing else there: the door reads stdout strictly and takes any other line for a broken vet.
