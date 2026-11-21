@@ -980,6 +980,21 @@ claims:
   a.example.net shop ` + shopID + `
   b.example.net shop ` + shopID + `
 `},
+		{name: "a domain waiting, the limit lowered below what the project holds", claims: host + " shop " + shopID + " waiting\n" +
+			"b.example.net shop " + shopID + "\nc.example.net shop " + shopID + "\n", file: shopFile, steps: []vetStep{
+			{cap: 2},
+		},
+			want: `--- 1
+asks containers
+asks containers
+devopsy: warning: b.example.net is no longer kept for this project: no environment serves it, and the project is at this server's limit of 2 domains
+devopsy: warning: c.example.net is no longer kept for this project: no environment serves it, and the project is at this server's limit of 2 domains
+exit 0
+claims:
+  b.example.net - - from shop ` + shopID + ` <=0
+  c.example.net - - from shop ` + shopID + ` <=0
+  shop.example.net shop ` + shopID + `
+`},
 		{name: "stale lines at a write", claims: "g.example.net gone 2222222222222222\n" + host + " old 1111111111111111 from blog " + blogID + " <=2\n", counters: "blog 5\n",
 			file: siteFile("shop-prod", "x.example.net"), steps: []vetStep{
 				{dns: map[string]string{"x.example.net": shopID}, held: []string{"blog 2"}},

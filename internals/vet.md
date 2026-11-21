@@ -26,7 +26,7 @@
 - Drain an entry only once its project's counter is past its number and no start holds a lock file up to it, probed then alone (a start never takes such a file), under the project's mutex, on a descriptor the vet opens, never creating a file under `DEVOPSY_DOOR_GENERATIONS`; bump a counter not past it, for the project's own waiting lines alone.
 - Clear a `waiting` line once its entries are drained and then no container of another door project (`ps -a`, `devopsy.door` mapped through the live users, one of no live user included) serves the host, a container failing the label-shape check serving every host and said as the admin's.
 - Judge the label shapes of a container as `labelproblems` with `shape` (no setting read, no `$$` undoubled): a changed setting must block nobody.
-- Count for the cap the file's hosts and the project's claims its other compose names' containers serve, refuse before any DNS lookup a file past it, and drop to tombstones naming the project the claims neither counts.
+- Count for the cap the file's hosts and the project's claims its other compose names' containers serve, refuse before any DNS lookup a file whose new hosts take it past the cap, and drop to tombstones naming the project the claims neither counts whenever its claims after the plan are past the cap, a cap lowered since included.
 - Name another project, its environments and containers only once the asker's record verifies the host.
 - Say what a run did (info, warnings) only once written, and in a run that bumps nothing else: the door runs it again, and that run says the rest.
 - Give `domains claims` (`lib/vet --claims`) and `check` (`lib/vet --failing`, `warn_unvetted`) the same jq as a start, the containers by their user: the live users are the door's.

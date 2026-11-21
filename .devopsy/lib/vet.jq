@@ -612,16 +612,20 @@ else
 
       # plan: what the file asks of the claims as read, cl, under the cap:
       # {next} when it needs something first, {msgs} when the cap refuses,
-      # else {hosts: [{host, line, st, o}], needed}.
+      # else {hosts: [{host, line, st, o}], needed}. needed, the hosts the
+      # cap counts, is there whenever the project's claims after the plan
+      # would be past the cap and the plan may write (a new host, or one
+      # waiting): a cap lowered since, as much as a new host, drops what
+      # it counts not. Only new hosts past the cap are refused.
       def plan($cl):
         states($cl) as $hs
         | [$hs[] | select(isnew) | .host] as $NH
         | [$cl[] | select(same(.holder; $me)) | .host] as $mine
-        | (($NH | length) > 0 and (($mine + $NH) | uniq | length) > $capn) as $over
+        | ((($NH | length) > 0 or any($hs[]; .st == "minewait")) and (($mine + $NH) | uniq | length) > $capn) as $over
         | if $over and $cs == null then {next: ["containers"]}
           else
             (if $over then ($H + otherenvs($cl)) | uniq else null end) as $needed
-            | if $needed != null and ($needed | length) > $capn then {msgs: [capmsg($cl; $needed; $phase == "look")]}
+            | if ($NH | length) > 0 and $needed != null and ($needed | length) > $capn then {msgs: [capmsg($cl; $needed; $phase == "look")]}
               else
                 [$NH[] | select(. as $h | $dns | has($h) | not)] as $missing
                 | if ($missing | length) > 0 and $dnsrounds < 2 then {next: (["dns"] + $missing)}
@@ -662,7 +666,7 @@ else
                      | map(select(same(.; $me) | not)))})
         | [.[]] as $after
         | [$after[] | select(same(.holder; $me)) | .host] as $mineafter
-        | (if ($mineafter | length) > $capn then [$mineafter[] | select(. as $h | any($p.needed[]; . == $h) | not)] else [] end) as $drops
+        | (if ($mineafter | length) > $capn and $p.needed != null then [$mineafter[] | select(. as $h | any($p.needed[]; . == $h) | not)] else [] end) as $drops
         | {claims: [$after[] | .host as $h
              | if any($drops[]; . == $h) then {host: .host, holder: null, waiting: false, from: (.from + [$me + {e: null}])} else . end],
            drops: $drops,
