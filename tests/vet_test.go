@@ -1229,57 +1229,128 @@ func vetStub(h host, dir, image string, answers map[string]string) {
 		append([]string{image, stubCurl}, files...)...)
 }
 
-// A vet the door kills, its process group with SIGKILL at its bound or
-// when a release is cancelled, here in the middle of its DNS lookup,
-// leaves nothing of the project's environment on disk, its temporary
-// directory, which its EXIT trap removes only when it runs, holding no
-// more of the file than vet.jq reads; and its lookup ends with it, the
-// lookup's timeout and docker run being in its process group.
-func TestVetKilled(t *testing.T) {
-	h, dir := project(t, "vetkilled", map[string]string{"PROXY_BASE_DOMAIN": "vm1.example.com"})
+// slowLookup is a vet of project shop on a host of its own whose DNS
+// lookup never ends by itself, its one host answered by a stub's curl
+// that sleeps and takes no --max-time, as a container that starts late
+// or a curl that hangs would: the project's directory, the door's
+// environment, the file serving that host, its service's environment
+// holding a secret of the project's, and the stub's image, named for the
+// test. At its end, a container of that image still running is a lookup
+// that outlived its vet, said as the test's failure, then removed.
+func slowLookup(t *testing.T, name string) (h host, dir string, env map[string]string, file, image string) {
+	t.Helper()
+	h, dir = project(t, name, map[string]string{"PROXY_BASE_DOMAIN": "vm1.example.com"})
 	h.sh(dir, nil, `devopsy t vet_settings`)
-	door := "/home/devopsy/vetkilleddoor"
+	door := "/home/devopsy/" + name + "door"
 	h.sh("/", nil, `rm -rf "$1" && mkdir -p "$1/generations" && printf '%s\n' "$2" >"$1/live-users"`, door, "devopsy-shop shop "+shopID)
-	const image = "vet-doh-stub:killed"
+	image = "vet-doh-stub:" + name
 	t.Cleanup(func() {
+		if left, _ := docker("exec", h.name, "docker", "ps", "-q", "--filter", "ancestor="+image); left != "" {
+			t.Errorf("a DNS lookup's container outlived its vet: %s", left)
+		}
 		_, _ = docker("exec", h.name, "sh", "-c", `docker rm -f $(docker ps -aq --filter ancestor="$1") >/dev/null 2>&1; docker image rm -f "$1" >/dev/null 2>&1; true`, "sh", image)
 	})
-	const host = "slow.example.net"
-	vetStub(h, dir, image, map[string]string{host: "sleep 600"})
-	f := siteFile("shop-prod", host)
+	const slow = "slow.example.net"
+	vetStub(h, dir, image, map[string]string{slow: "sleep 600"})
+	f := siteFile("shop-prod", slow)
 	f["services"].(map[string]any)["web"].(map[string]any)["environment"] = map[string]any{"APP_SECRET": "s3cret-of-shop"}
 	data, err := json.Marshal(f)
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := map[string]string{"DEVOPSY_DOOR_PROJECT": "shop", "DEVOPSY_DOOR_PROJECT_ID": shopID, "DEVOPSY_DOOR_JOINABLE": "traefik",
+	env = map[string]string{"DEVOPSY_DOOR_PROJECT": "shop", "DEVOPSY_DOOR_PROJECT_ID": shopID, "DEVOPSY_DOOR_JOINABLE": "traefik",
 		"DEVOPSY_DOOR_USERS": door + "/live-users", "DEVOPSY_DOOR_GENERATIONS": door + "/generations"}
-	// Killed as the door kills it once its lookup's container runs; then
-	// nothing of the file may be left in its TMPDIR, and the lookup's
-	// processes end within seconds, never at their own bound (40 seconds).
-	out, said, code := h.run(dir, env, string(data), `T=$(mktemp -d)
+	return h, dir, env, string(data), image
+}
+
+// A vet the door ends in the middle of its DNS lookup, its one long
+// stretch, at its bound or when a release is cancelled: the door sends
+// its process group SIGTERM, then SIGKILL a second later to what is
+// left. On the SIGTERM the vet's group is gone within that second, its
+// EXIT trap has removed its temporary directory, and the lookup's
+// container ends with it. Killed outright, it leaves nothing of the
+// project's environment on disk all the same, its directory holding no
+// more of the file than vet.jq reads, and the lookup's timeout and
+// docker run, in its group, end with it; the container, which a SIGKILL
+// of the group never reaches, runs on to its own deadline, removed here.
+func TestVetKilled(t *testing.T) {
+	h, dir, env, file, image := slowLookup(t, "vetkilled")
+	// The vet in a process group of its own, as the door runs it, its
+	// TMPDIR $T, once its lookup's container runs; 64 and up for a
+	// vet that never got there.
+	const started = `T=$(mktemp -d)
 cat >"$T.in"
 TMPDIR=$T setsid .devopsy/lib/vet <"$T.in" >/dev/null 2>"$T.err" &
 p=$!
 i=0
-until [ -n "$(docker ps -q --filter ancestor="$1")" ]; do i=$((i + 1)); [ "$i" -lt 400 ] || { cat "$T.err" >&2; exit 3; }; sleep 0.05; done
-kill -9 "-$p" || exit 4
+until [ -n "$(docker ps -q --filter ancestor="$1")" ]; do i=$((i + 1)); [ "$i" -lt 400 ] || { cat "$T.err" >&2; exit 64; }; sleep 0.05; done
+`
+	// Ended as the door ends it. Its exit: 1 when the group outlived the
+	// door's second, 2 when the temporary directory stayed, 4 when the
+	// lookup's container still ran two seconds on, added up. The group is
+	// its processes not yet ended: the vet's own, ended, stays a zombie
+	// until it is waited for.
+	out, said, code := h.run(dir, env, file, started+`kill -TERM "-$p" || exit 65
+rc=0
+i=0
+while ps -eo pgid=,stat= | awk -v g="$p" '$1 == g && $2 !~ /^Z/ { n++ } END { exit !n }'; do i=$((i + 1)); [ "$i" -lt 20 ] || { rc=1; break; }; sleep 0.05; done
+kill -9 "-$p" 2>/dev/null
+wait "$p" 2>/dev/null
+rm -f "$T.in" "$T.err"
+[ -z "$(ls -A "$T")" ] || rc=$((rc + 2))
+rm -rf "$T"
+i=0
+while [ -n "$(docker ps -q --filter ancestor="$1")" ]; do i=$((i + 1)); [ "$i" -lt 40 ] || { rc=$((rc + 4)); break; }; sleep 0.05; done
+exit "$rc"`, image)
+	if code >= 64 || code < 0 {
+		t.Fatalf("the vet was not ended in its DNS lookup (exit %d): %s%s", code, out, said)
+	}
+	if code&1 != 0 {
+		t.Errorf("a vet sent SIGTERM in its DNS lookup still ran a second later, when the door sends SIGKILL")
+	}
+	if code&2 != 0 {
+		t.Errorf("a vet ended in its DNS lookup left its temporary directory: its EXIT trap did not run")
+	}
+	if code&4 != 0 {
+		t.Errorf("a vet ended in its DNS lookup left the lookup's container running")
+	}
+
+	// Killed outright. Its exit: 1 when the project's environment is on
+	// disk, 2 when the lookup's docker run still ran 10 seconds on, added
+	// up.
+	out, said, code = h.run(dir, env, file, started+`kill -9 "-$p" || exit 65
 wait "$p" 2>/dev/null
 rm -f "$T.in" "$T.err"
 rc=0
 grep -rl s3cret-of-shop "$T" && rc=1
 rm -rf "$T"
 i=0
-while pgrep -f 'docker run --rm --pull neve[r]' >/dev/null; do i=$((i + 1)); [ "$i" -lt 100 ] || { pgrep -af 'docker run --rm --pull neve[r]'; exit 5; }; sleep 0.1; done
+while pgrep -f 'docker run --rm --pull neve[r]' >/dev/null; do i=$((i + 1)); [ "$i" -lt 100 ] || { pgrep -af 'docker run --rm --pull neve[r]'; rc=$((rc + 2)); break; }; sleep 0.1; done
+docker rm -f $(docker ps -q --filter ancestor="$1") >/dev/null 2>&1
 exit "$rc"`, image)
-	switch code {
-	case 0:
-	case 1:
+	if code >= 64 || code < 0 {
+		t.Fatalf("the vet was not killed in its DNS lookup (exit %d): %s%s", code, out, said)
+	}
+	if code&1 != 0 {
 		t.Errorf("a vet killed by its process group left the project's environment on disk: %s%s", out, said)
-	case 5:
+	}
+	if code&2 != 0 {
 		t.Errorf("a vet killed by its process group left its DNS lookup running: %s%s", out, said)
-	default:
-		t.Errorf("the vet was not killed in its DNS lookup (exit %d): %s%s", code, out, said)
+	}
+}
+
+// A DNS lookup past its own deadline (timeout's, dnswait + 20 seconds)
+// is one that timed out: each of its hosts timed out, the refusal one of
+// the moment, and no container of the lookup's left running.
+func TestVetLookupDeadline(t *testing.T) {
+	h, dir, env, file, image := slowLookup(t, "vetdeadline")
+	out, said, code := h.run(dir, env, file, `.devopsy/lib/vet`)
+	if first, _, _ := strings.Cut(said, "\n"); code != 1 || out != "problems 1\n" ||
+		first != "devopsy: error: slow.example.net could not be verified for now: the server's DNS lookup failed" {
+		t.Errorf("a lookup past its deadline: exit %d, stdout %q, stderr:\n%s\nwant exit 1, problems 1, the lookup failed for now", code, out, said)
+	}
+	if left, _ := docker("exec", h.name, "docker", "ps", "-q", "--filter", "ancestor="+image); left != "" {
+		t.Errorf("a lookup past its deadline left its container running: %s", left)
 	}
 }
 
