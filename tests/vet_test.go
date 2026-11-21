@@ -1219,9 +1219,10 @@ func vetStub(h host, dir, image string, answers map[string]string) {
 
 // A vet the door kills, its process group with SIGKILL at its bound or
 // when a release is cancelled, here in the middle of its DNS lookup,
-// leaves nothing of the project's environment on disk: its temporary
-// directory, which its EXIT trap removes only when it runs, holds no
-// more of the file than vet.jq reads.
+// leaves nothing of the project's environment on disk, its temporary
+// directory, which its EXIT trap removes only when it runs, holding no
+// more of the file than vet.jq reads; and its lookup ends with it, the
+// lookup's timeout and docker run being in its process group.
 func TestVetKilled(t *testing.T) {
 	h, dir := project(t, "vetkilled", map[string]string{"PROXY_BASE_DOMAIN": "vm1.example.com"})
 	h.sh(dir, nil, `devopsy t vet_settings`)
@@ -1242,7 +1243,8 @@ func TestVetKilled(t *testing.T) {
 	env := map[string]string{"DEVOPSY_DOOR_PROJECT": "shop", "DEVOPSY_DOOR_PROJECT_ID": shopID, "DEVOPSY_DOOR_JOINABLE": "traefik",
 		"DEVOPSY_DOOR_USERS": door + "/live-users", "DEVOPSY_DOOR_GENERATIONS": door + "/generations"}
 	// Killed as the door kills it once its lookup's container runs; then
-	// nothing of the file may be left in its TMPDIR.
+	// nothing of the file may be left in its TMPDIR, and the lookup's
+	// processes end within seconds, never at their own bound (40 seconds).
 	out, said, code := h.run(dir, env, string(data), `T=$(mktemp -d)
 cat >"$T.in"
 TMPDIR=$T setsid .devopsy/lib/vet <"$T.in" >/dev/null 2>"$T.err" &
@@ -1255,9 +1257,17 @@ rm -f "$T.in" "$T.err"
 rc=0
 grep -rl s3cret-of-shop "$T" && rc=1
 rm -rf "$T"
+i=0
+while pgrep -f 'docker run --rm --pull neve[r]' >/dev/null; do i=$((i + 1)); [ "$i" -lt 100 ] || { pgrep -af 'docker run --rm --pull neve[r]'; exit 5; }; sleep 0.1; done
 exit "$rc"`, image)
-	if code != 0 {
-		t.Errorf("a vet killed by its process group left the project's environment on disk (exit %d): %s%s", code, out, said)
+	switch code {
+	case 0:
+	case 1:
+		t.Errorf("a vet killed by its process group left the project's environment on disk: %s%s", out, said)
+	case 5:
+		t.Errorf("a vet killed by its process group left its DNS lookup running: %s%s", out, said)
+	default:
+		t.Errorf("the vet was not killed in its DNS lookup (exit %d): %s%s", code, out, said)
 	}
 }
 

@@ -227,7 +227,11 @@ write_claims() {
 
 # The TXT records at _devopsy.<host>, asked at once, in one run of the
 # curl image as Traefik's rules run a container, under one deadline: a
-# line per host, its curl's exit and the resolver's answer.
+# line per host, its curl's exit and the resolver's answer. timeout runs
+# in the vet's process group (--foreground), so the door's signal to the
+# group reaches the lookup too, and KILLs docker run 2 seconds after any
+# signal (-k), which docker run passes to the container, whose sh takes
+# none.
 # shellcheck disable=SC2016 # run by the container's sh
 dns_script='
 wait=$1
@@ -253,7 +257,7 @@ ask_dns() {
       "it is Traefik's curl service's, which a release of Traefik pulls" \
       --fix "pull it on this server" "docker pull $image"
   rc=0
-  out=$(timeout "$((dnswait + 20))" docker run --rm --pull never --read-only --tmpfs /tmp --cap-drop ALL \
+  out=$(timeout --foreground -k 2 "$((dnswait + 20))" docker run --rm --pull never --read-only --tmpfs /tmp --cap-drop ALL \
     --security-opt no-new-privileges --network bridge --user "$uid:$uid" --entrypoint sh "$image" \
     -c "$(cat "$lib/doh")
 $dns_script" sh "$dnswait" "$@" </dev/null 2>"$t/err") || rc=$?
