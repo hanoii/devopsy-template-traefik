@@ -1090,6 +1090,54 @@ exit 0
 claims:
   x3.example.net shop ` + shopID + `
 `},
+		// Bug, kept (review round 4): a tombstone of the project's that no
+		// run stamped or bumped (a vet ended between its write and its
+		// verdict, a door cut before its bumps, a bump whose mutex wait
+		// ran out) counts toward its limit for good. Only a stamp phase
+		// stamps an entry and bumps a tombstone's counter, and a run whose
+		// hosts are all refused for the limit writes nothing, so it never
+		// reaches one: with nothing running, every try is refused for now
+		// until another project's run happens to stamp.
+		{name: "a tombstone of the project's never stamped still drains", claims: "x1.example.net - - from shop " + shopID + "\n",
+			file: siteFile("shop-prod", "x2.example.net"), steps: []vetStep{
+				{cap: 1, dns: map[string]string{"x2.example.net": shopID}},
+				{cap: 1, dns: map[string]string{"x2.example.net": shopID}},
+			},
+			want: `--- 1
+asks dns x2.example.net
+devopsy: error: x2.example.net cannot go live here yet: the project is at this server's limit of 1 domains, counting 1 domain it let go
+bump shop 0
+exit 3
+claims:
+  x1.example.net - - from shop ` + shopID + ` <=0
+--- 2
+asks dns x2.example.net
+asks containers
+devopsy: x2.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
+exit 0
+claims:
+  x2.example.net shop ` + shopID + `
+`},
+		{name: "a tombstone of the project's never bumped still drains", claims: "x1.example.net - - from shop " + shopID + " <=0\n",
+			file: siteFile("shop-prod", "x2.example.net"), steps: []vetStep{
+				{cap: 1, dns: map[string]string{"x2.example.net": shopID}},
+				{cap: 1, dns: map[string]string{"x2.example.net": shopID}},
+			},
+			want: `--- 1
+asks dns x2.example.net
+devopsy: error: x2.example.net cannot go live here yet: the project is at this server's limit of 1 domains, counting 1 domain it let go
+bump shop 0
+exit 3
+claims:
+  x1.example.net - - from shop ` + shopID + ` <=0
+--- 2
+asks dns x2.example.net
+asks containers
+devopsy: x2.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
+exit 0
+claims:
+  x2.example.net shop ` + shopID + `
+`},
 		{name: "the cap with another environment's hosts", claims: "a.example.net shop " + shopID + "\nb.example.net shop " + shopID + "\n",
 			file: siteFile("shop-prod", "c.example.net"), steps: []vetStep{
 				{cap: 2, containers: []vetBox{box("shop", "shop-staging", "running", "a.example.net", "b.example.net")}},
