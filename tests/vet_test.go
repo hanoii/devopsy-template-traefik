@@ -938,10 +938,20 @@ claims:
   blog.example.net blog ` + blogID + `
   shop.example.net shop ` + shopID + ` waiting from blog ` + blogID + ` <=0
 `},
-		{name: "the old holder's record set back", claims: host + " shop " + shopID + " waiting from blog " + blogID + " <=0\n", file: blogFile, steps: []vetStep{
+		// The old holder's record beside the new holder's moves nothing back,
+		// and the refusal says the record names both.
+		{name: "the old holder's record set back, first beside the new holder's", claims: host + " shop " + shopID + " waiting from blog " + blogID + " <=0\n", file: blogFile, steps: []vetStep{
+			{project: "blog", dns: map[string]string{host: blogID + "," + shopID}},
 			{project: "blog", dns: map[string]string{host: blogID}},
 		},
 			want: `--- 1
+asks dns shop.example.net
+devopsy: error: service web: shop.example.net is no longer this project's: its DNS record names both this project and another project on this server
+problems 1
+exit 1
+claims:
+  shop.example.net shop ` + shopID + ` waiting from blog ` + blogID + ` <=0
+--- 2
 asks dns shop.example.net
 devopsy: shop.example.net is now this project's, taken over from project shop
 bump shop 0

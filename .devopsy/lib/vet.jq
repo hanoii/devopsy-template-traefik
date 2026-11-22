@@ -772,13 +772,19 @@ else
             [fix("to move the domain to this project, set this record where its DNS is managed, replacing the value of any TXT record already at that name:"
               + record($h) + "\nthen try again: the domain becomes this project's, and its site goes live once the other project has released without the domain")];
             [dig([$h])])]
-        + [of("nolonger")[] as $h | first($custom[] | select(.host == $h)) as $c | error(
-            "service \($c.svc | shown): \($h) is no longer this project's: its DNS record now names another project on this server";
+        # The record may hold this project's value beside the new
+        # holder's, which moves nothing back: it is said as naming both.
+        + [of("nolonger")[] as $h | first($custom[] | select(.host == $h)) as $c
+            | any($dns[$h].values[]?; .single and .v == $id) as $both | error(
+            "service \($c.svc | shown): \($h) is no longer this project's: its DNS record "
+              + (if $both then "names both this project and another project on this server" else "now names another project on this server" end);
             ([$custom[] | select(.host == $h) | "label: \(.key | shown)"] | uniq)
-              + ["the record at _devopsy.\($h) decides which project serves the domain, and it no longer holds this project's value",
+              + [if $both then "the record at _devopsy.\($h) decides which project serves the domain, and to keep the domain it must hold this project's value alone"
+                 else "the record at _devopsy.\($h) decides which project serves the domain, and it no longer holds this project's value" end,
                  "the site that runs keeps serving \($h), but nothing of this environment starts again with it: no release, no rollback"];
             [fix("remove \($h) from this environment (PROXY_DOMAINS in a devopsy template, else the label's rule) and release"),
-             fix("if the domain is still this project's, set the TXT record at _devopsy.\($h) back to \($id) and try again")]; [])]
+             fix(if $both then "if the domain is still this project's, remove every other TXT record at _devopsy.\($h), keeping the one that holds \($id), and try again"
+                 else "if the domain is still this project's, set the TXT record at _devopsy.\($h) back to \($id) and try again" end)]; [])]
         # For now: the limit counting what the project let go, a start of
         # another project's begun before, another's containers serving the
         # host, the DNS, the claims changing, the lock.

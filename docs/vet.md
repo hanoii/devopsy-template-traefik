@@ -173,7 +173,8 @@ or release the domain becomes its own, and from then on:
 
 The new project then needs nothing more: its next start or release
 serves the domain. Setting the record back to the old project's id
-moves the domain back the same way. Two projects swapping domains each
+alone moves the domain back the same way: while the record holds both
+ids, the domain stays the new project's. Two projects swapping domains each
 release once with neither, then add the domain they gained.
 
 When the old project never releases again, the server's admin takes its
