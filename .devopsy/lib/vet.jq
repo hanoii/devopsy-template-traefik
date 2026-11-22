@@ -411,6 +411,16 @@ def plural($n; $word): "\($n) \($word)\(if $n == 1 then "" else "s" end)";
   # was last read or written, so a stamp's counter is never one read
   # before its entry's write.
   def drained: .e != null and gt($C[.p]; .e) and $PR["\(.p) \(.e)"] == "free";
+  # What drained needs before it judges the entries es: their projects'
+  # counters, then the probes of those stamped and past their counters,
+  # as a {next}; null once it has both.
+  def asks($es):
+    ([$es[] | .p] | unique | map(select(. as $q | $C | has($q) | not))) as $missc
+    | if ($missc | length) > 0 then {next: (["counters"] + $missc)}
+      else
+        ([$es[] | select(.e != null and gt($C[.p]; .e)) | {p, e}] | unique | map(select("\(.p) \(.e)" as $k | $PR | has($k) | not))) as $missp
+        | if ($missp | length) > 0 then {next: (["probe"] + [$missp[] | .p, .e])} else null end
+      end;
   def byhost: reduce .[] as $l ({}; .[$l.host] = $l);
   def say($level; $msg; $details; $fixes; $hints): {level: $level, msg: $msg, details: $details, fixes: $fixes, hints: $hints};
   def fix($text): {text: $text, cmds: []};
@@ -665,16 +675,13 @@ else
         | if ($take | length) == 0 or $n + ($tombs | length) <= $capn then {hosts: $hs, kept: [], due: false}
           else
             [$tombs[] | .from[] | select(same(.; $me))] as $es
-            | if any($es[]; .e != null) and ($C | has($project) | not) then {next: ["counters", $project]}
+            | asks([$es[] | select(.e != null)]) as $ask
+            | if $ask != null then $ask
               else
-                ([$es[] | select(.e != null and gt($C[.p]; .e)) | .e | select(("\($project) \(.)") as $k | $PR | has($k) | not)] | unique) as $missp
-                | if ($missp | length) > 0 then {next: (["probe"] + [$missp[] | $project, .])}
-                  else
-                    [$tombs[] | select(any(.from[]; same(.; $me) and (drained | not))) | .host] as $kept
-                    | ($n + ($kept | length) > $capn) as $over
-                    | {kept: $kept, due: ($over and any($es[]; .e == null or (gt($C[.p]; .e) | not))),
-                       hosts: (if $over then [$hs[] | if .o == "claim" or .o == "move" then .o = "full" else . end] else $hs end)}
-                  end
+                [$tombs[] | select(any(.from[]; same(.; $me) and (drained | not))) | .host] as $kept
+                | ($n + ($kept | length) > $capn) as $over
+                | {kept: $kept, due: ($over and any($es[]; .e == null or (gt($C[.p]; .e) | not))),
+                   hosts: (if $over then [$hs[] | if .o == "claim" or .o == "move" then .o = "full" else . end] else $hs end)}
               end
           end;
 
@@ -873,52 +880,48 @@ else
       def stamp($p; $pl):
         $pl.claims as $c
         | def mywait: same(.holder; $me) and .waiting and (.host | inH);
-          (([$c[] | .from[] | select(.e == null) | .p] + [$c[] | select(mywait or .holder == null) | .from[] | .p]) | unique) as $needp
-        | [$needp[] | select(. as $q | $C | has($q) | not)] as $missc
-        | if ($missc | length) > 0 then {next: (["counters"] + $missc)}
+          # Stamped with the counters read so far, an entry whose counter
+          # is not read yet left unstamped, so asks reads it first.
+          [$c[] | .from |= map(if .e == null then .e = $C[.p] else . end)] as $s
+        | asks([$c[] | .from[] | select(.e == null)] + [$s[] | select(mywait or .holder == null) | .from[]]) as $ask
+        | if $ask != null then $ask
           else
-            [$c[] | .from |= map(if .e == null then .e = $C[.p] else . end)] as $s
-            | ([$s[] | select(mywait or .holder == null) | .from[] | select(gt($C[.p]; .e)) | {p, e}] | unique) as $probes
-            | [$probes[] | select(("\(.p) \(.e)") as $k | $PR | has($k) | not)] as $missp
-            | if ($missp | length) > 0 then {next: (["probe"] + [$missp[] | .p, (.e | tostring)])}
+            [$s[] | if mywait or .holder == null then .from |= map(select(drained | not)) else . end
+              | select(.holder != null or (.from | length) > 0)] as $d
+            | ([$d[] | select(.holder == null) | .from[] | select(gt($C[.p]; .e) | not) | {p, e}] | unique) as $drains
+            | [$d[] | select(mywait and (.from | length) == 0) | .host] as $cand
+            | if ($cand | length) > 0 and $cs2 == null then {next: ["containers2"]}
               else
-                [$s[] | if mywait or .holder == null then .from |= map(select(drained | not)) else . end
-                  | select(.holder != null or (.from | length) > 0)] as $d
-                | ([$d[] | select(.holder == null) | .from[] | select(gt($C[.p]; .e) | not) | {p, e}] | unique) as $drains
-                | [$d[] | select(mywait and (.from | length) == 0) | .host] as $cand
-                | if ($cand | length) > 0 and $cs2 == null then {next: ["containers2"]}
-                  else
-                    def blockers($h): [($cs2 // [])[] | select((same(.owner; $me) | not) and serves($h))];
-                    # The project's own containers serving a host another
-                    # project now holds: two projects swapping hosts, or a
-                    # cycle of them, each waiting for the other.
-                    def swaps($h): [($cs2 // [])[] | select(same(.owner; $me) and (.bad | not)) | .compose as $cmp | .hosts[] | select(. != $h) as $g
-                      | $d[] | select(.host == $g and .holder != null and (same(.holder; $me) | not))
-                      | {host: $g, holder: .holder.p, compose: $cmp, here: ($cmp == $N)}] | unique_by(.host);
-                    [$d[] | if (.host as $h | $cand | any(.[]; . == $h)) and (blockers(.host) | length) == 0 then .waiting = false | .passed = [] else . end] as $final
-                    | [$d[] | select(mywait) | .host as $h
-                       | (blockers($h)) as $b
-                       | {host: $h,
-                          pending: [.from[] | select(gt($C[.p]; .e) | not)],
-                          held: ([.from[] | select(gt($C[.p]; .e)) | .p] | unique),
-                          blocked: (if (.from | length) == 0 then [$b[] | select((.bad | not) and .owner != null)] else [] end),
-                          strays: (if (.from | length) == 0 then [$b[] | select((.bad | not) and .owner == null)] else [] end),
-                          bad: ((.from | length) == 0 and any($b[]; .bad))}
-                       | .swaps = (if (.blocked | length) > 0 then swaps($h) else [] end)
-                       # A bump still to come asks the door's rerun, else
-                       # it waits as a start held.
-                       | if (.pending | length) > 0 and ($rerun | not) then {host, pending, ask: true}
-                         elif (.pending | length) > 0 or (.held | length) > 0 then {host, pending, held: ((.held + [.pending[] | .p]) | unique)}
-                         else {host} + (if (.blocked | length) > 0 then {blocked, swaps} else {} end) + (if .bad then {bad: true} else {} end)
-                           + (if (.strays | length) > 0 then {strays} else {} end)
-                         end] as $reasons
-                    | ($final | claimstext) as $text
-                    | verdict({write: (if $text != $disk then $text else null end),
-                        msgs: ($labelmsgs + messages($p; [$reasons[] | select(.ask | not)]; $pl.drops; true)),
-                        bumps: ([$reasons[] | .pending[]? | {p, e}] | unique),
-                        drains: $drains,
-                        admin: any($reasons[]; .bad or .strays != null)})
-                  end
+                def blockers($h): [($cs2 // [])[] | select((same(.owner; $me) | not) and serves($h))];
+                # The project's own containers serving a host another
+                # project now holds: two projects swapping hosts, or a
+                # cycle of them, each waiting for the other.
+                def swaps($h): [($cs2 // [])[] | select(same(.owner; $me) and (.bad | not)) | .compose as $cmp | .hosts[] | select(. != $h) as $g
+                  | $d[] | select(.host == $g and .holder != null and (same(.holder; $me) | not))
+                  | {host: $g, holder: .holder.p, compose: $cmp, here: ($cmp == $N)}] | unique_by(.host);
+                [$d[] | if (.host as $h | $cand | any(.[]; . == $h)) and (blockers(.host) | length) == 0 then .waiting = false | .passed = [] else . end] as $final
+                | [$d[] | select(mywait) | .host as $h
+                   | (blockers($h)) as $b
+                   | {host: $h,
+                      pending: [.from[] | select(gt($C[.p]; .e) | not)],
+                      held: ([.from[] | select(gt($C[.p]; .e)) | .p] | unique),
+                      blocked: (if (.from | length) == 0 then [$b[] | select((.bad | not) and .owner != null)] else [] end),
+                      strays: (if (.from | length) == 0 then [$b[] | select((.bad | not) and .owner == null)] else [] end),
+                      bad: ((.from | length) == 0 and any($b[]; .bad))}
+                   | .swaps = (if (.blocked | length) > 0 then swaps($h) else [] end)
+                   # A bump still to come asks the door's rerun, else
+                   # it waits as a start held.
+                   | if (.pending | length) > 0 and ($rerun | not) then {host, pending, ask: true}
+                     elif (.pending | length) > 0 or (.held | length) > 0 then {host, pending, held: ((.held + [.pending[] | .p]) | unique)}
+                     else {host} + (if (.blocked | length) > 0 then {blocked, swaps} else {} end) + (if .bad then {bad: true} else {} end)
+                       + (if (.strays | length) > 0 then {strays} else {} end)
+                     end] as $reasons
+                | ($final | claimstext) as $text
+                | verdict({write: (if $text != $disk then $text else null end),
+                    msgs: ($labelmsgs + messages($p; [$reasons[] | select(.ask | not)]; $pl.drops; true)),
+                    bumps: ([$reasons[] | .pending[]? | {p, e}] | unique),
+                    drains: $drains,
+                    admin: any($reasons[]; .bad or .strays != null)})
               end
           end;
 
