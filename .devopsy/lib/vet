@@ -122,14 +122,21 @@ containers() {
     for_admin "$checkname could not read this server's containers" "$(cat "$t/err")"
 }
 
+# fetch FILE TO WHAT: FILE copied into TO, read once and never tested
+# first, so one removed meanwhile (a counter at a destroy's last step or
+# --gc, mnt/claims deleted) is read as missing, never as one that cannot
+# be read: fails when FILE is gone, TO then empty, and what cannot be
+# read otherwise is the admin's, cat's words as its detail.
+fetch() {
+  cat -- "$1" >"$2" 2>"$t/err" && return 0
+  : >"$2"
+  [ -e "$1" ] || return 1
+  for_admin "$checkname cannot read $3" "$(cat "$t/err")"
+}
+
 # read_claims: mnt/claims into $t/claims, none read as empty.
 read_claims() {
-  if [ -e "$claims" ]; then
-    cat -- "$claims" >"$t/claims" 2>"$t/err" ||
-      for_admin "$checkname cannot read its record of custom domains ($claims)" "$(cat "$t/err")"
-  else
-    : >"$t/claims"
-  fi
+  fetch "$claims" "$t/claims" "its record of custom domains ($claims)" || :
 }
 
 case ${1:-} in
@@ -311,8 +318,8 @@ read_counters() {
   shift
   for p; do
     c=
-    if [ -e "$gens/$p/counter" ]; then
-      c=$(cat -- "$gens/$p/counter") || for_admin "$checkname cannot read $gens/$p/counter"
+    if fetch "$gens/$p/counter" "$t/counter" "$gens/$p/counter"; then
+      c=$(cat "$t/counter")
       # As the door writes one (parseDecimal): digits, no leading zero, 18 at most.
       case $c in '' | *[!0-9]* | 0?*) for_admin "$checkname found a counter of no form it knows ($gens/$p/counter)" ;; esac
       [ ${#c} -le 18 ] || for_admin "$checkname found a counter of no form it knows ($gens/$p/counter)"

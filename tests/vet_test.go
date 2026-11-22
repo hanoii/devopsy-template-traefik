@@ -449,8 +449,10 @@ var vetUsers = []string{"devopsy-shop shop " + shopID, "devopsy-blog blog " + bl
 // step, in order, sharing mnt/claims and the counters, and what the
 // harness prints of them (want).
 type vetCase struct {
-	name     string
-	claims   string
+	name   string
+	claims string
+	// counters: "<project> <n>" lines, n unreadable for a counter the
+	// deploy user cannot read.
 	counters string
 	file     map[string]any
 	steps    []vetStep
@@ -593,6 +595,7 @@ id -u >"$p/mnt/vet/uid"
 while read -r q n; do
   mkdir -p "$c/gens/$q"
   echo "$n" >"$c/gens/$q/counter"
+  [ "$n" != unreadable ] || chmod 000 "$c/gens/$q/counter"
 done <"$c/counters"
 log=$c/log
 : >"$log"
@@ -1316,6 +1319,18 @@ exit 1
 claims:
   a.example.net shop ` + shopID + `
   t.example.net - - from blog ` + blogID + ` <=2
+`},
+		// A counter that cannot be read is the admin's, said in the vet's
+		// words alone, the tool's as their detail.
+		{name: "a counter that cannot be read", claims: host + " blog " + blogID + "\n", counters: "blog unreadable\n", file: shopFile, steps: []vetStep{
+			{dns: map[string]string{host: shopID}},
+		},
+			want: `--- 1
+asks dns shop.example.net
+devopsy: error: this server's check of the project's Traefik labels cannot read gens/blog/counter
+exit 2
+claims:
+  shop.example.net shop ` + shopID + ` waiting passed blog ` + blogID + ` from blog ` + blogID + `
 `},
 		{name: "a container gone between the listing and its inspect", claims: host + " shop " + shopID + " waiting\n", file: shopFile, steps: []vetStep{
 			{containers: []vetBox{box("blog", "blog-prod", "running", "blog.example.net")}, dockerFails: map[string]string{"inspect": "Error response from daemon: No such container: c2\n"}},
