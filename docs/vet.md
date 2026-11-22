@@ -152,7 +152,12 @@ may serve its domains.
 
 A domain goes live for a project only once no container of another
 project user's is set to serve it, running or stopped: until then, the
-project's starts are refused, the refusal naming those containers.
+project's starts are refused, the refusal naming those containers. A
+container whose user is not in the list of project users (a project
+user removed with its containers left, or one made before devopsy gave
+project users ids) ends only by the server's admin, who takes it down or
+gives its project an id (`--project-users add` again), so the refusal is
+said for the admin.
 
 ### Moving a domain
 
@@ -250,7 +255,8 @@ try again instead of counting problems: trying again does no harm.
 
 What only the server's admin can fix (no `jq` or `flock` on the host,
 `mnt/vet/` unreadable, a project with no id yet, Traefik's `curl` image
-missing, another project's container whose labels the vet does not take)
+missing, another project's container whose labels the vet does not take
+or whose user is not in the list of project users)
 is said for the admin, followed by devopsy's code for the project user to
 pass on
 ([W0011](https://github.com/hanoii/devopsy-cli/blob/main/docs/codes.md#w0011-and-w0012)).

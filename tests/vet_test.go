@@ -1614,8 +1614,9 @@ exit "$rc"
 // a first claim, a move whose old holder's start is in flight, then whose
 // containers serve the host, the bump and the rerun; what is for now (DNS
 // that fails, the lock busy) and what is the admin's (the image gone, a
-// list of users without the project, another project's container the
-// label-shape check fails); the listing of domains claims and check's
+// list of users without the project, a container of a user the list
+// leaves out, another project's container the label-shape check fails);
+// the listing of domains claims and check's
 // warning of that container.
 func TestVetDomains(t *testing.T) {
 	h, dir := project(t, "vetdomains", map[string]string{"PROXY_BASE_DOMAIN": "vm1.example.com"})
@@ -1727,7 +1728,7 @@ devopsy: | to release this environment meanwhile, remove `+host+` from it (PROXY
 
 	// For now: DNS that fails, the server's or the domain's, the lock held
 	// past its wait.
-	stub(map[string]string{"slow.example.net": "rc 28", "bad.example.net": "status 2", "new.example.net": shopID})
+	stub(map[string]string{"slow.example.net": "rc 28", "bad.example.net": "status 2", "new.example.net": shopID, "stray.example.net": shopID})
 	vet("DNS failing", shop, file("shop-prod", "slow.example.net"), 3, "", `devopsy: error: slow.example.net could not be verified for now: the server's DNS lookup failed
 devopsy: | it asked for the TXT record at _devopsy.slow.example.net and got no answer (timed out after 20 seconds)
 devopsy: | this says nothing about the record or the project: try again in a few minutes, which does no harm
@@ -1756,6 +1757,23 @@ devopsy: | this says nothing about this project: try again in a minute, which do
 	vet("the image gone", shop, file("shop-prod", "new.example.net"), 2, "", "")
 	h.sh(dir, nil, `echo vet-doh-stub:1 >.devopsy/mnt/vet/curl-image`)
 	vet("no line for the project", env("other", "fedcba9876543210"), file("other-prod", "new.example.net"), 2, "", "")
+	// A container of a user the list of project users leaves out (one
+	// removed with its containers left, or made before project ids) is the
+	// admin's to end, and the domain waits on it until it is gone.
+	container("vd-gone-web", "devopsy-gone", "gone-prod", "traefik.enable=true", "traefik.http.routers.gone-prod_web.rule=Host(`stray.example.net`)",
+		"traefik.http.services.gone-prod_web.loadbalancer.server.port=80")
+	vet("a container of no project user's", shop, file("shop-prod", "stray.example.net"), 2, "", `devopsy: stray.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
+devopsy: error: stray.example.net cannot be verified for now: the server's admin has to look at another project's containers first
+devopsy: | this says nothing about the domain or this project
+devopsy: | for the server's admin: devopsy-gone, whose containers are set to serve stray.example.net, has no line in the list of project users, so it has no project id yet or is no project user any more
+devopsy: | gone-prod: vd-gone-web (running), user devopsy-gone
+devopsy: | to fix it, do one of these:
+devopsy: | 1. if devopsy-gone is a project user with no project id yet, run --project-users add again on this server for its project, which gives it one
+devopsy: | 2. if devopsy-gone is no project user any more, take its containers down, as the deploy user:
+devopsy: |    $ docker compose -p gone-prod down
+`)
+	h.sh("/", nil, `docker rm -f vd-gone-web >/dev/null`)
+	vet("that container gone", shop, file("shop-prod", "stray.example.net"), 0, "", "")
 	container("vd-news-web", "devopsy-news", "news-prod", "traefik.enable=true", "traefik.http.services.news-prod_web.loadbalancer.server.url=http://203.0.113.10/")
 	vet("another project's container failing the check", shop, file("shop-prod", "new.example.net"), 2, "", `devopsy: new.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
 devopsy: error: new.example.net cannot be verified for now: the server's admin has to look at another project's containers first
@@ -1770,6 +1788,8 @@ devopsy: | this says nothing about the domain or this project
     served by devopsy-news  news-prod  vd-news-web (running) (its labels fail the check)
   `+host+`  blog `+blogID+`
     served by devopsy-blog  blog-prod  vd-blog-web (running)
+    served by devopsy-news  news-prod  vd-news-web (running) (its labels fail the check)
+  stray.example.net  shop `+shopID+`
     served by devopsy-news  news-prod  vd-news-web (running) (its labels fail the check)
 project users' containers whose Traefik labels lib/vet does not take, each held as serving every custom domain:
   devopsy-news  news-prod  vd-news-web (running)

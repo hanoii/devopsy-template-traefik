@@ -799,7 +799,7 @@ else
             "\($h) cannot go live here yet: \(who(.held)) \(if (.held | length) == 1 then "is" else "are each" end) in the middle of a command begun before the domain became this project's";
             [verified($h), "try again once that command has ended, usually within minutes: trying again does no harm", "if it never ends, the server's admin can end it"]; []; []) | fornow]
         + [$reasons[] | select(.blocked) | .host as $h | .blocked as $bs | .swaps as $gs
-            | ([$bs[] | .owner.p // "\(.user) (no longer a project user)"] | unique) as $ps
+            | ([$bs[] | .owner.p] | unique) as $ps
             | ($ps | andlist) as $them
             | if ($gs | length) > 0 and ($ps | length) == 1 and all($gs[]; .holder == $ps[0] and .here) then
                 error("\($h) and \([$gs[].host] | andlist) are changing hands between this project and project \($ps[0]), and each waits for the other";
@@ -817,9 +817,25 @@ else
                     + [$gs[] | "\(.host) is now another project's, but this project's \(.compose | shown) still serves it"];
                   [fix("to release this environment meanwhile, remove \($h) from it (PROXY_DOMAINS in a devopsy template, else the router's rule)")]; []) | fornow
               end]
-        + ([$reasons[] | select(.bad) | .host] as $hs | if ($hs | length) == 0 then [] else [error(
-            "\($hs | andlist) cannot be verified for now: the server's admin has to look at another project's containers first";
-            ["this says nothing about the domain\(if ($hs | length) > 1 then "s" else "" end) or this project"]; []; []) | foradmin] end)
+        # The admin's: a container failing the label-shape check, which
+        # serves every host, or one of a user the live users leave out (one
+        # removed with its containers left, or made before project ids),
+        # which no project's release ever takes down.
+        + ([$reasons[] | select(.bad or .strays != null)] as $rs | if ($rs | length) == 0 then [] else
+            [$rs[].host] as $hs
+            | ([$rs[] | .strays // [] | .[]] | unique_by(.name)) as $ss
+            | ([$ss[] | .user | shown] | unique) as $us
+            | (($us | length) > 1) as $many
+            | [error("\($hs | andlist) cannot be verified for now: the server's admin has to look at another project's containers first";
+                ["this says nothing about the domain\(if ($hs | length) > 1 then "s" else "" end) or this project"]
+                  + (if ($us | length) == 0 then [] else
+                      ["for the server's admin: \($us | andlist), whose containers are set to serve \([$rs[] | select(.strays != null) | .host] | andlist), "
+                        + "\(if $many then "have" else "has" end) no line in the list of project users, so \(if $many then "each" else "it" end) has no project id yet or is no project user any more"]
+                      + [$ss[] | "\(.compose | shown): \(.name | shown) (\(.state | statew)), user \(.user | shown)"] end);
+                (if ($us | length) == 0 then [] else
+                  [fix("if \($us | andlist) \(if $many then "are project users" else "is a project user" end) with no project id yet, run --project-users add again on this server for \(if $many then "each one's" else "its" end) project, which gives it one"),
+                   {text: "if \($us | andlist) \(if $many then "are" else "is" end) no project user any more, take \(if $many then "their" else "its" end) containers down, as the deploy user:",
+                    cmds: ([$ss[] | .compose] | unique | map("docker compose -p \(.) down"))}] end); []) | foradmin] end)
         + (of("dnsfail") as $hs | if ($hs | length) == 0 then [] else [error(
             "\($hs | andlist) could not be verified for now: the server's DNS lookup failed";
             [$hs[] | "it asked for the TXT record at _devopsy.\(.) and got no answer (\($dns[.].why))"]
@@ -880,7 +896,8 @@ else
                        | {host: $h,
                           pending: [.from[] | select(gt($C[.p]; .e) | not)],
                           held: ([.from[] | select(gt($C[.p]; .e)) | .p] | unique),
-                          blocked: (if (.from | length) == 0 then [$b[] | select(.bad | not)] else [] end),
+                          blocked: (if (.from | length) == 0 then [$b[] | select((.bad | not) and .owner != null)] else [] end),
+                          strays: (if (.from | length) == 0 then [$b[] | select((.bad | not) and .owner == null)] else [] end),
                           bad: ((.from | length) == 0 and any($b[]; .bad))}
                        | .swaps = (if (.blocked | length) > 0 then swaps($h) else [] end)
                        # A bump still to come asks the door's rerun, else
@@ -888,13 +905,14 @@ else
                        | if (.pending | length) > 0 and ($rerun | not) then {host, pending, ask: true}
                          elif (.pending | length) > 0 or (.held | length) > 0 then {host, pending, held: ((.held + [.pending[] | .p]) | unique)}
                          else {host} + (if (.blocked | length) > 0 then {blocked, swaps} else {} end) + (if .bad then {bad: true} else {} end)
+                           + (if (.strays | length) > 0 then {strays} else {} end)
                          end] as $reasons
                     | ($final | claimstext) as $text
                     | verdict({write: (if $text != $disk then $text else null end),
                         msgs: ($labelmsgs + messages($p; [$reasons[] | select(.ask | not)]; $pl.drops; true)),
                         bumps: ([$reasons[] | .pending[]? | {p, e}] | unique),
                         drains: $drains,
-                        admin: any($reasons[]; .bad)})
+                        admin: any($reasons[]; .bad or .strays != null)})
                   end
               end
           end;
