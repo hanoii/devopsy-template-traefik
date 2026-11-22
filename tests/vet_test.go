@@ -1084,15 +1084,15 @@ claims:
 --- 2
 asks containers
 asks dns x2.example.net
-devopsy: warning: x1.example.net is no longer kept for this project: no environment serves it, and the project is at this server's limit of 1 domains
-devopsy: error: x2.example.net cannot go live here yet: the project is at this server's limit of 1 domains, counting 1 domain it let go
+devopsy: warning: x1.example.net is no longer kept for this project: no environment serves it, and the project is at this server's limit of 1 domain
+devopsy: error: x2.example.net cannot go live here yet: the project is at this server's limit of 1 domain, counting 1 domain it let go
 bump shop 0
 exit 3
 claims:
   x1.example.net - - from shop ` + shopID + ` <=0
 --- 3
 asks dns x3.example.net
-devopsy: error: x3.example.net cannot go live here yet: the project is at this server's limit of 1 domains, counting 1 domain it let go
+devopsy: error: x3.example.net cannot go live here yet: the project is at this server's limit of 1 domain, counting 1 domain it let go
 exit 3
 claims:
   x1.example.net - - from shop ` + shopID + ` <=0
@@ -1118,7 +1118,7 @@ claims:
 			},
 			want: `--- 1
 asks dns x2.example.net
-devopsy: error: x2.example.net cannot go live here yet: the project is at this server's limit of 1 domains, counting 1 domain it let go
+devopsy: error: x2.example.net cannot go live here yet: the project is at this server's limit of 1 domain, counting 1 domain it let go
 bump shop 0
 exit 3
 claims:
@@ -1138,7 +1138,7 @@ claims:
 			},
 			want: `--- 1
 asks dns x2.example.net
-devopsy: error: x2.example.net cannot go live here yet: the project is at this server's limit of 1 domains, counting 1 domain it let go
+devopsy: error: x2.example.net cannot go live here yet: the project is at this server's limit of 1 domain, counting 1 domain it let go
 bump shop 0
 exit 3
 claims:
@@ -1332,7 +1332,7 @@ claims:
 			want: `--- 1
 asks dns a.example.net b.example.net
 devopsy: error: a.example.net could not be verified for now: the server's DNS lookup failed
-devopsy: error: b.example.net could not be verified for now: its DNS did not answer
+devopsy: error: b.example.net could not be verified for now: its DNS failed
 exit 3
 claims:
 `},
@@ -1716,8 +1716,8 @@ devopsy: | it asked for the TXT record at _devopsy.slow.example.net and got no a
 devopsy: | this says nothing about the record or the project: try again in a few minutes
 devopsy: | if it keeps failing, tell the server's admin that this server cannot reach its DNS resolver (1.1.1.1)
 `)
-	vet("the domain's DNS failing", shop, file("shop-prod", "bad.example.net"), 3, "", `devopsy: error: bad.example.net could not be verified for now: its DNS did not answer
-devopsy: | it asked for the TXT record at _devopsy.bad.example.net and got no answer from the domain's DNS (SERVFAIL)
+	vet("the domain's DNS failing", shop, file("shop-prod", "bad.example.net"), 3, "", `devopsy: error: bad.example.net could not be verified for now: its DNS failed
+devopsy: | the server asked for the TXT record at _devopsy.bad.example.net, and the domain's DNS answered with an error (SERVFAIL)
 devopsy: | this is about the domain's DNS, not this project or this server: try again in a few minutes, which does no harm
 devopsy: | if it keeps failing, whoever manages the domain's DNS can look into it
 devopsy: | to see what the domain's DNS answers, its status in the header:

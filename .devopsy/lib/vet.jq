@@ -757,7 +757,7 @@ else
         def verified($h): "\($h) is verified as this project's, and nothing has to change for it in this project";
         [$p.hosts[] | select($done and .o == "claim") | say("info"; "\(.host) is verified as this project's: keep its DNS record as long as the site uses the domain"; []; []; [])]
         + [$p.hosts[] | select($done and .o == "move") | say("info"; "\(.host) is now this project's, taken over from project \(.line.holder.p)"; []; []; [])]
-        + [$drops[] | say("warning"; "\(.) is no longer kept for this project: no environment serves it, and the project is at this server's limit of \($capn) domains";
+        + [$drops[] | say("warning"; "\(.) is no longer kept for this project: no environment serves it, and the project is at this server's limit of \(plural($capn; "domain"))";
             ["it is verified again by its DNS record the next time an environment uses it"]; []; [])]
         + (of("unverified") as $hs | if ($hs | length) == 0 then [] else ($hs | length > 1) as $many | [error(
             "\($hs | andlist) \(if $many then "are" else "is" end) not verified as this project's yet";
@@ -784,8 +784,9 @@ else
         # host, the DNS, the claims changing, the lock.
         + ((if $phase == "busy" then [] else of("full") end) as $hs | if ($hs | length) == 0 then [] else ($hs | length > 1) as $many
             | ((($p.kept // []) + $drops) | uniq) as $let
-            | [error("\($hs | andlist) cannot go live here yet: the project is at this server's limit of \($capn) domains, counting \(plural($let | length; "domain")) it let go";
-                ["the domains it let go still count until its commands begun before then have ended: \($let | few)",
+            | [error("\($hs | andlist) cannot go live here yet: the project is at this server's limit of \(plural($capn; "domain")), counting \(plural($let | length; "domain")) it let go";
+                [(if ($let | length) == 1 then "the domain it let go counts until every command of the project's begun before then has ended, the one that let it go included: "
+                  else "the domains it let go count until every command of the project's begun before then has ended, the one that let them go included: " end) + ($let | few),
                  "\($hs | andlist) \(if $many then "have their DNS records" else "has its DNS record" end) in place, and nothing has to change for \(if $many then "them" else "it" end) in this project",
                  "try again once those commands have ended, usually within minutes: trying again does no harm"]; []; []) | fornow] end)
         + [$reasons[] | select(.held) | .host as $h | error(
@@ -819,8 +820,8 @@ else
                  "if it keeps failing, tell the server's admin that this server cannot reach its DNS resolver (\($resolver))"]; []; []) | fornow] end)
         + (of("dnsdomain") as $hs | if ($hs | length) == 0 then [] else ($hs | length > 1) as $many
             | (if $many then "the domains'" else "the domain's" end) as $theirs | [error(
-            "\($hs | andlist) could not be verified for now: \(if $many then "their" else "its" end) DNS did not answer";
-            [$hs[] | "it asked for the TXT record at _devopsy.\(.) and got no answer from the domain's DNS (\($dns[.].status))"]
+            "\($hs | andlist) could not be verified for now: \(if $many then "their" else "its" end) DNS failed";
+            [$hs[] | "the server asked for the TXT record at _devopsy.\(.), and the domain's DNS answered with an error (\($dns[.].status))"]
               + ["this is about \($theirs) DNS, not this project or this server: try again in a few minutes, which does no harm",
                  "if it keeps failing, whoever manages \($theirs) DNS can look into it"]; [];
             [{text: "to see what \($theirs) DNS answers, its status in the header:", cmds: [$hs[] | "dig TXT _devopsy.\(.) @\($resolver)"]}]) | fornow] end)
