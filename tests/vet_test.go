@@ -422,6 +422,11 @@ devopsy: | the labels a project may set: https://github.com/hanoii/devopsy-templ
 	admin("no live users", door, custom)
 	admin("an id of no form", map[string]string{"DEVOPSY_DOOR_JOINABLE": "traefik", "DEVOPSY_DOOR_PROJECT_ID": "5f3a9c1e"}, refused)
 	admin("an id of 16 characters, not all hex", map[string]string{"DEVOPSY_DOOR_JOINABLE": "traefik", "DEVOPSY_DOOR_PROJECT_ID": "5f3a9c1e7d2b4a6g"}, refused)
+	// An id of no form is said as such, never as no id.
+	if _, said, _ := vet(map[string]string{"DEVOPSY_DOOR_PROJECT": "shop", "DEVOPSY_DOOR_JOINABLE": "traefik", "DEVOPSY_DOOR_PROJECT_ID": "5f3a9c1e"}, custom); !strings.HasPrefix(said,
+		"devopsy: error: this server's check of the project's Traefik labels got a project id of no form it knows\n") {
+		t.Errorf("an id of no form, for a custom domain:\n%s", said)
+	}
 	admin("no JSON", door, "{")
 	h.sh(dir, nil, "mv .devopsy/mnt/vet/resolvers .devopsy/mnt/vet/resolvers.away")
 	admin("a setting gone", door, refused)

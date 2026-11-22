@@ -163,14 +163,8 @@ entrypoints=$(setting entrypoints)
 resolvers=$(setting resolvers)
 cap=$(setting hosts-cap)
 
-# The project's id, when it has one, is 16 lowercase hex digits.
+# The project's id, empty for none, its form vet.jq's to judge.
 id=${DEVOPSY_DOOR_PROJECT_ID:-}
-hex4='[0-9a-f][0-9a-f][0-9a-f][0-9a-f]'
-# shellcheck disable=SC2254 # the pattern, a glob
-case $id in
-  '' | $hex4$hex4$hex4$hex4) ;;
-  *) for_admin "$checkname got a project id of no form it knows" ;;
-esac
 
 # The file, cut as it is read to what vet.jq reads of it (its name, each
 # service's labels, each network's name and external), so nothing else

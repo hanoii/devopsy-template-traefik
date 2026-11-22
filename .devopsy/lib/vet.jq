@@ -585,7 +585,12 @@ else
        elif ($errs | length) > 0 and all($errs[]; .fornow) then "fornow"
        else "problems \($errs | length)" end);
 
-  if ($N | validname | not) then
+  # The project's id, judged here alone: none is the admin's only for a
+  # custom domain (below), one of no form whatever the file.
+  if $id != "" and ($id | isid | not) then
+    verdict({msgs: [error(($a.checkname // "") + " got a project id of no form it knows";
+      ["a project's id is 16 lowercase hexadecimal digits"]; []; []) + {foradmin: true}], admin: true})
+  elif ($N | validname | not) then
     "say " + (["error", "this compose file's name\(if $N == "" then "" else ", \($N | shown)," end) is not one this server takes",
       "a name is lowercase letters and digits, in groups joined by single hyphens (for example shop-prod)",
       "--fix", "leave name: and COMPOSE_PROJECT_NAME unset in the compose file, so devopsy gives the environment's"] | @sh),
