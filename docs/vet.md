@@ -152,12 +152,12 @@ may serve its domains.
 
 A domain goes live for a project only once no container of another
 project user's is set to serve it, running or stopped: until then, the
-project's starts are refused, the refusal naming those containers. A
-container whose user is not in the list of project users (a project
-user removed with its containers left, or one made before devopsy gave
-project users ids) ends only by the server's admin, who takes it down or
-gives its project an id (`--project-users add` again), so the refusal is
-said for the admin.
+project's starts are refused, the refusal naming those containers. Only
+the server's admin can end a wait on a container whose user is not in
+the list of project users (a project user removed with its containers
+left, or one made before devopsy gave project users ids), by taking it
+down or by giving its project an id (`--project-users add` again), so
+that refusal is said for the admin.
 
 ### Moving a domain
 
@@ -179,8 +179,8 @@ or release the domain becomes its own, and from then on:
 The new project then needs nothing more: its next start or release
 serves the domain. Setting the record back to the old project's id
 alone moves the domain back the same way: while the record holds both
-ids, the domain stays the new project's. Two projects swapping domains each
-release once with neither, then add the domain they gained.
+ids, the domain stays the new project's. Two projects swapping domains
+each release once with neither, then add the domain they gained.
 
 When the old project never releases again, the server's admin takes its
 containers down as the deploy user (`docker compose -p <compose name>
