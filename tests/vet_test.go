@@ -1460,9 +1460,9 @@ func slowLookup(t *testing.T, name string) (h host, dir string, env map[string]s
 // A vet the door ends in the middle of its DNS lookup, its one long
 // stretch, at its bound or when a release is cancelled: the door sends
 // its process group SIGTERM, then SIGKILL a second later to what is
-// left. On the SIGTERM the vet's group is gone within that second, its
-// EXIT trap has removed its temporary directory, and the lookup's
-// container ends with it. Killed outright, it leaves nothing of the
+// left. On the SIGTERM the vet's own shell is gone within that second,
+// its EXIT trap having removed its temporary directory, and the
+// lookup's docker run and container end within two seconds more. Killed outright, it leaves nothing of the
 // project's environment on disk all the same, its directory holding no
 // more of the file than vet.jq reads, and the lookup's timeout and
 // docker run, in its group, end with it; the container, which a SIGKILL
@@ -1479,22 +1479,27 @@ p=$!
 i=0
 until [ -n "$(docker ps -q --filter ancestor="$1")" ]; do i=$((i + 1)); [ "$i" -lt 400 ] || { cat "$T.err" >&2; exit 64; }; sleep 0.05; done
 `
-	// Ended as the door ends it. Its exit: 1 when the group outlived the
-	// door's second, 2 when the temporary directory stayed, 4 when the
-	// lookup's container still ran two seconds on, added up. The group is
-	// its processes not yet ended: the vet's own, ended, stays a zombie
-	// until it is waited for.
+	// Ended as the door ends it. Its exit: 1 when the vet's own shell
+	// outlived the door's second, 2 when its temporary directory stayed
+	// once the shell was gone, 4 when the lookup's processes (timeout,
+	// docker run) or its container still ran two seconds on, added up.
+	// The second bounds only what the vet does itself; the lookup's
+	// processes wait on Docker tearing the container down, and get the
+	// container's bound. A process ended stays a zombie until it is
+	// waited for.
 	out, said, code := h.run(dir, env, file, started+`kill -TERM "-$p" || exit 65
 rc=0
 i=0
-while ps -eo pgid=,stat= | awk -v g="$p" '$1 == g && $2 !~ /^Z/ { n++ } END { exit !n }'; do i=$((i + 1)); [ "$i" -lt 20 ] || { rc=1; break; }; sleep 0.05; done
+while ps -o stat= -p "$p" | grep -qv '^Z'; do i=$((i + 1)); [ "$i" -lt 20 ] || { rc=1; break; }; sleep 0.05; done
+[ -z "$(ls -A "$T")" ] || rc=$((rc + 2))
+i=0
+while ps -eo pgid=,stat= | awk -v g="$p" '$1 == g && $2 !~ /^Z/ { n++ } END { exit !n }' || [ -n "$(docker ps -q --filter ancestor="$1")" ]; do
+  i=$((i + 1)); [ "$i" -lt 40 ] || { rc=$((rc + 4)); break; }; sleep 0.05
+done
 kill -9 "-$p" 2>/dev/null
 wait "$p" 2>/dev/null
 rm -f "$T.in" "$T.err"
-[ -z "$(ls -A "$T")" ] || rc=$((rc + 2))
 rm -rf "$T"
-i=0
-while [ -n "$(docker ps -q --filter ancestor="$1")" ]; do i=$((i + 1)); [ "$i" -lt 40 ] || { rc=$((rc + 4)); break; }; sleep 0.05; done
 exit "$rc"`, image)
 	if code >= 64 || code < 0 {
 		t.Fatalf("the vet was not ended in its DNS lookup (exit %d): %s%s", code, out, said)
@@ -1506,7 +1511,7 @@ exit "$rc"`, image)
 		t.Errorf("a vet ended in its DNS lookup left its temporary directory: its EXIT trap did not run")
 	}
 	if code&4 != 0 {
-		t.Errorf("a vet ended in its DNS lookup left the lookup's container running")
+		t.Errorf("a vet ended in its DNS lookup left the lookup's docker run or its container running two seconds on")
 	}
 
 	// Killed outright. Its exit: 1 when the project's environment is on
