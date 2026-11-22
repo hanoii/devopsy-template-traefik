@@ -473,8 +473,12 @@ type vetStep struct {
 	containers []vetBox // the door's containers (ps -a)
 	held       []string // "<project> <n>": a start holds generation n
 	lockClaims *string  // mnt/claims as another vet writes it while this one asks DNS
-	rerun      bool     // the door's rerun (DEVOPSY_DOOR_RERUN=1), its one run
-	sayFails   bool     // lib/vet's stderr is /dev/full, so devopsy --say fails
+	// lockCounters: "<project> <n>", the door's counters as other starts
+	// leave them while this one asks DNS, in the lookup after lockClaims'
+	// when the step has both.
+	lockCounters []string
+	rerun        bool // the door's rerun (DEVOPSY_DOOR_RERUN=1), its one run
+	sayFails     bool // lib/vet's stderr is /dev/full, so devopsy --say fails
 	// dockerFails: docker's ps or inspect, after its output, exits 1 with
 	// this on stderr.
 	dockerFails map[string]string
@@ -533,7 +537,9 @@ func siteFile(compose string, hosts ...string) map[string]any {
 // of the step's, inspect gives their lines, image inspect finds the curl
 // image, and run is the DNS lookup, its hosts after the script and
 // its wait, each answered from the step's records, else with no record,
-// and mnt/claims (FAKE_CLAIMS) replaced by the step's lockclaims first.
+// and mnt/claims (FAKE_CLAIMS) replaced by the step's lockclaims first,
+// else, in a lookup with none left, the counters (under FAKE_GENS) set
+// to the step's lockcounters.
 // ps and inspect then exit 1, saying fails.<command> on stderr, when the
 // step has it.
 const fakeDocker = `#!/bin/sh
@@ -553,7 +559,12 @@ case $1 in
     while [ "$1" != -c ]; do shift; done
     shift 4
     echo "asks dns $*" >>"$FAKE_LOG"
-    [ ! -e "$s/lockclaims" ] || mv "$s/lockclaims" "$FAKE_CLAIMS"
+    if [ -e "$s/lockclaims" ]; then
+      mv "$s/lockclaims" "$FAKE_CLAIMS"
+    elif [ -e "$s/lockcounters" ]; then
+      while read -r q n; do echo "$n" >"$FAKE_GENS/$q/counter"; done <"$s/lockcounters"
+      rm "$s/lockcounters"
+    fi
     tab=$(printf '\t')
     for h; do
       grep "^$h$tab" "$s/dns" || printf '%s\t0\t{"Status":3}\n' "$h"
@@ -610,7 +621,7 @@ while [ -e "$c/$k/env" ]; do
   [ ! -e "$s/rerun" ] || rerun=1
   DEVOPSY_DOOR_PROJECT=$project DEVOPSY_DOOR_PROJECT_ID=$id DEVOPSY_DOOR_JOINABLE=$joinable \
     DEVOPSY_DOOR_USERS=$c/users DEVOPSY_DOOR_GENERATIONS=$c/gens \
-    FAKE_STEP=$s FAKE_LOG=$log FAKE_CLAIMS=$p/mnt/claims DOOR_LOG=$log DOOR_RERUN=$rerun \
+    FAKE_STEP=$s FAKE_LOG=$log FAKE_CLAIMS=$p/mnt/claims FAKE_GENS=$c/gens DOOR_LOG=$log DOOR_RERUN=$rerun \
     sh "$c/../door.sh" "$p/lib/vet" <"$file" >/dev/null 2>>"$err" || true
   for pid in $pids; do { kill "$pid" && wait "$pid"; } 2>/dev/null || true; done
   echo "claims:" >>"$log"
@@ -713,6 +724,9 @@ func runVetCases(t *testing.T, h host, cases []vetCase) []string {
 			put(n+"held", lines(s.held))
 			if s.lockClaims != nil {
 				put(n+"lockclaims", []byte(*s.lockClaims))
+			}
+			if s.lockCounters != nil {
+				put(n+"lockcounters", lines(s.lockCounters))
 			}
 			if s.sayFails {
 				put(n+"sayfails", nil)
@@ -1137,6 +1151,34 @@ devopsy: x2.example.net is verified as this project's: keep its DNS record as lo
 exit 0
 claims:
   x2.example.net shop ` + shopID + `
+`},
+		// The stamp of a domain let go is the project's counter as read
+		// after the entry's write, never the one the limit's count read
+		// before it: the project's starts that took a generation between
+		// the two may have read the domain as its own, and a stamp below
+		// them would let the next project to take the domain go live
+		// beside their containers. Here the limit's count reads the
+		// counter at 1, for the domain let go before (t), then another
+		// environment's run lets a go (the first lookup) and the project's
+		// starts take the counter to 4 (the second), and b, let go under
+		// the lock after that, is stamped 4.
+		{name: "a domain let go is stamped with the counter read after its write, not the limit's", claims: "a.example.net shop " + shopID + "\nb.example.net shop " + shopID +
+			"\nt.example.net - - from shop " + shopID + " <=0\n", counters: "shop 1\n",
+			file: siteFile("shop-prod", "a.example.net", "n.example.net"), steps: []vetStep{
+				{cap: 2, dns: map[string]string{"a.example.net": shopID, "n.example.net": shopID},
+					lockClaims:   ptr("a.example.net - - from shop " + shopID + " <=1\nb.example.net shop " + shopID + "\nt.example.net - - from shop " + shopID + " <=0\n"),
+					lockCounters: []string{"shop 4"}},
+			},
+			want: `--- 1
+asks containers
+asks dns n.example.net
+asks dns a.example.net
+devopsy: warning: b.example.net is no longer kept for this project: no environment serves it, and the project is at this server's limit of 2 domains
+devopsy: error: a.example.net and n.example.net cannot go live here yet: the project is at this server's limit of 2 domains, counting 1 domain it let go
+bump shop 4
+exit 3
+claims:
+  b.example.net - - from shop ` + shopID + ` <=4
 `},
 		{name: "the cap with another environment's hosts", claims: "a.example.net shop " + shopID + "\nb.example.net shop " + shopID + "\n",
 			file: siteFile("shop-prod", "c.example.net"), steps: []vetStep{
