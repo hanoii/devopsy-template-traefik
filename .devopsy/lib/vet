@@ -323,6 +323,8 @@ read_counters() {
 }
 probe() {
   # A condition, where set -e does nothing: each failure exits by hand.
+  # Its stderr goes nowhere: a file gone or unopenable meanwhile reads
+  # as held, for now, and the shell's words about it are no project's.
   if (
     d=$gens/$1
     if [ -e "$d/lock" ]; then
@@ -335,7 +337,7 @@ probe() {
       [ "$n" -le "$2" ] && [ -e "$f" ] || continue
       flock -n -x 6 6<"$f" || exit 1
     done
-  ); then echo free; else echo held; fi
+  ) 2>/dev/null; then echo free; else echo held; fi
 }
 
 # next WHAT [ARG...]: what vet.jq asked for.

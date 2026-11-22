@@ -479,6 +479,7 @@ type vetStep struct {
 	dns        map[string]string
 	containers []vetBox // the door's containers (ps -a)
 	held       []string // "<project> <n>": a start holds generation n
+	locked     []string // "<project> <n>": generation n's lock file, which the deploy user cannot open
 	lockClaims *string  // mnt/claims as another vet writes it while this one asks DNS
 	// lockCounters: "<project> <n>", the door's counters as other starts
 	// leave them while this one asks DNS, in the lookup after lockClaims'
@@ -620,6 +621,11 @@ while [ -e "$c/$k/env" ]; do
     pids="$pids $!"
     until ! flock -n -x "$f" true; do sleep 0.01; done
   done <"$s/held"
+  while read -r q n; do
+    mkdir -p "$c/gens/$q"
+    : >>"$c/gens/$q/$n"
+    chmod 000 "$c/gens/$q/$n"
+  done <"$s/locked"
   file=$c/file.json
   [ ! -e "$s/file.json" ] || file=$s/file.json
   echo "--- $k" >>"$log"
@@ -730,6 +736,7 @@ func runVetCases(t *testing.T, h host, cases []vetCase) []string {
 			}
 			put(n+"containers", lines(boxes))
 			put(n+"held", lines(s.held))
+			put(n+"locked", lines(s.locked))
 			if s.lockClaims != nil {
 				put(n+"lockclaims", []byte(*s.lockClaims))
 			}
@@ -1002,6 +1009,23 @@ asks containers
 exit 0
 claims:
   shop.example.net shop ` + shopID + `
+`},
+		// A generation's lock file the probe cannot open reads as held, for
+		// now, and the shell's own words about it never reach the project.
+		{name: "an old holder's lock file the probe cannot open", claims: host + " blog " + blogID + "\n", counters: "blog 3\n", file: shopFile, steps: []vetStep{
+			{dns: map[string]string{host: shopID}, locked: []string{"blog 3"}},
+		},
+			want: `--- 1
+asks dns shop.example.net
+devopsy: shop.example.net is now this project's, taken over from project blog
+bump blog 3
+again
+exit 3
+(the door runs it again)
+devopsy: error: shop.example.net cannot go live here yet: project blog is in the middle of a command begun before the domain became this project's
+exit 3
+claims:
+  shop.example.net shop ` + shopID + ` waiting passed blog ` + blogID + ` from blog ` + blogID + ` <=3
 `},
 		{name: "two moves of one start", claims: "a.example.net blog " + blogID + "\nb.example.net news " + newsID + "\n",
 			file: siteFile("shop-prod", "a.example.net", "b.example.net"), steps: []vetStep{
