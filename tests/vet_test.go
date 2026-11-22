@@ -394,6 +394,16 @@ devopsy: | the labels a project may set: https://github.com/hanoii/devopsy-templ
 		t.Errorf("refused, said:\n%s\nwant:\n%s", said, want)
 	}
 
+	// A router that names none of its container's two services is offered
+	// only the project's own: another project's is refused on its own.
+	data, err = json.Marshal(labels(vetFile(t, "whoami-base"), "web", map[string]any{"traefik.http.services.blog-prod_web.loadbalancer.server.port": "80"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, said, code := vet(door, string(data)); code != 1 || !strings.Contains(said, "devopsy: | add traefik.http.routers.shop-prod_web.service=shop-prod_web\n") {
+		t.Errorf("two services, one another project's: exit %d, said:\n%s", code, said)
+	}
+
 	// Its stdout a pipe closed before it prints, as when the door is gone:
 	// the print ends it, and its temporary directory is removed all the
 	// same.

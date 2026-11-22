@@ -270,7 +270,7 @@ def labelproblems($file; $s):
          ($routers[] as $r
           | (if any($traefik[]; .p == ["traefik", "http", "routers", $r, "rule"]) then empty else {svc: $svc, t: "norule", router: $r} end),
             (if ($services | length) < 2 or any($traefik[]; .p == ["traefik", "http", "routers", $r, "service"]) then empty
-             else {svc: $svc, t: "which", router: $r, services: $services} end))
+             else {svc: $svc, t: "which", router: $r, services: $services, mine: [$services[] | select(own)]} end))
      else empty
      end)
   );
@@ -570,7 +570,11 @@ else
           [fix("add its label, with the site's names:\n  traefik.http.routers.\($p.router | shown).rule=" + basehostrule)]; [])
       elif $p.t == "which" then
         error(svcmsg("the router \($p.router | shown) does not say which of this container's \($p.services | length) services it sends to"); [];
-          [fix("add traefik.http.routers.\($p.router | shown).service with one of: " + ($p.services | map(shown) | join(", ")))]; [])
+          # Only the project's own are offered: another name is refused on its own.
+          [fix("add traefik.http.routers.\($p.router | shown).service"
+            + if ($p.mine | length) == 1 then "=" + ($p.mine[0] | shown)
+              elif ($p.mine | length) > 1 then " with one of: " + ($p.mine | map(shown) | join(", "))
+              else " naming a service of the project's own, \($P | shown)<something>" end)]; [])
       else error("no message for \($p.t)")
       end;
 
