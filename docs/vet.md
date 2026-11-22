@@ -143,11 +143,12 @@ The record stays as long as the site uses the domain.
 The vet looks the record up the first time an environment of the project
 serves the domain, from the server, over DNS over HTTPS to 1.1.1.1, so a
 record just added is seen once it is published, and gives up after 20
-seconds. An answer of the resolver's that is an error (`SERVFAIL`,
-`REFUSED`) is said as the domain's DNS failing, not the server's. Then it records that the domain is the project's, in
+seconds. Then it records that the domain is the project's, in
 `mnt/claims`, and later starts read that record and ask DNS nothing: a
-DNS outage refuses no start of a domain already verified. Every
-environment of the project may serve its domains.
+DNS outage refuses no start of a domain already verified. An answer of
+the resolver's that is an error (`SERVFAIL`, `REFUSED`) is said as the
+domain's DNS failing, not the server's. Every environment of the project
+may serve its domains.
 
 A domain goes live for a project only once no container of another
 project user's is set to serve it, running or stopped: until then, the
@@ -241,11 +242,10 @@ record to create. The values of `basicauth.users` are never shown.
 A message about a domain another project uses names that project only
 once this project's record verifies the domain. A refusal that is only
 for now (a DNS lookup that failed, the server's or the domain's DNS,
-another project's command still
-running or its containers still serving the domain, the check busy
-with other projects) says so, and the door's
-last line then says to try again instead of counting problems: trying
-again does no harm.
+another project's command still running or its containers still serving
+the domain, the limit counting domains the project let go, the check
+busy with other projects) says so, and the door's last line then says to
+try again instead of counting problems: trying again does no harm.
 
 What only the server's admin can fix (no `jq` or `flock` on the host,
 `mnt/vet/` unreadable, a project with no id yet, Traefik's `curl` image
