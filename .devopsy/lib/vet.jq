@@ -808,7 +808,8 @@ else
                        + (if any($bs[]; .state | statew != "running") then " and removed \(if ($ps | length) == 1 then "its" else "their" end) stopped containers" else "" end)
                        + ": trying again does no harm",
                        "if \($them) never \(if ($ps | length) == 1 then "does" else "do" end), the server's admin can take those containers down"]
-                    + [$gs[] | "\(.host) is now another project's, but this project's \(.compose | shown) still serves it"]; []; []) | fornow
+                    + [$gs[] | "\(.host) is now another project's, but this project's \(.compose | shown) still serves it"];
+                  [fix("to release this environment meanwhile, remove \($h) from it (PROXY_DOMAINS in a devopsy template, else the router's rule)")]; []) | fornow
               end]
         + ([$reasons[] | select(.bad) | .host] as $hs | if ($hs | length) == 0 then [] else [error(
             "\($hs | andlist) cannot be verified for now: the server's admin has to look at another project's containers first";

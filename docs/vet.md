@@ -169,7 +169,7 @@ or release the domain becomes its own, and from then on:
 - the new project's starts are refused until the old project has
   released without the domain and removed its stopped containers that
   still name it, and until any command of the old project's begun before
-  the move has ended.
+  the move has ended; meanwhile, it can release without the domain.
 
 The new project then needs nothing more: its next start or release
 serves the domain. Setting the record back to the old project's id

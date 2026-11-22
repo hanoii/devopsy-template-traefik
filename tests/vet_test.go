@@ -1707,6 +1707,8 @@ devopsy: | `+host+` is verified as this project's, and nothing has to change for
 devopsy: | until then `+host+` keeps answering from shop's site, and this environment runs as before
 devopsy: | it goes live here the first time after shop has released without `+host+`: trying again does no harm
 devopsy: | if shop never does, the server's admin can take those containers down
+devopsy: | to fix it:
+devopsy: | to release this environment meanwhile, remove `+host+` from it (PROXY_DOMAINS in a devopsy template, else the router's rule)
 `)
 	claims(host + " blog " + blogID + " waiting passed shop " + shopID + "\n")
 	h.sh("/", nil, `docker rm -f vd-shop-web >/dev/null`)
