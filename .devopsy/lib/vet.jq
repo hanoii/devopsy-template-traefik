@@ -816,7 +816,7 @@ else
         + (of("dnsfail") as $hs | if ($hs | length) == 0 then [] else [error(
             "\($hs | andlist) could not be verified for now: the server's DNS lookup failed";
             [$hs[] | "it asked for the TXT record at _devopsy.\(.) and got no answer (\($dns[.].why))"]
-              + ["this says nothing about the record\(if ($hs | length) > 1 then "s" else "" end) or the project: try again in a few minutes",
+              + ["this says nothing about the record\(if ($hs | length) > 1 then "s" else "" end) or the project: try again in a few minutes, which does no harm",
                  "if it keeps failing, tell the server's admin that this server cannot reach its DNS resolver (\($resolver))"]; []; []) | fornow] end)
         + (of("dnsdomain") as $hs | if ($hs | length) == 0 then [] else ($hs | length > 1) as $many
             | (if $many then "the domains'" else "the domain's" end) as $theirs | [error(
@@ -827,10 +827,10 @@ else
             [{text: "to see what \($theirs) DNS answers, its status in the header:", cmds: [$hs[] | "dig TXT _devopsy.\(.) @\($resolver)"]}]) | fornow] end)
         + (of("changed") as $hs | if ($hs | length) == 0 then [] else [error(
             "\($hs | andlist) could not be verified for now: other projects' work on this server changed \(if ($hs | length) > 1 then "them" else "it" end) while it was checked";
-            ["this says nothing about the domain\(if ($hs | length) > 1 then "s" else "" end) or this project: try again in a minute"]; []; []) | fornow] end)
+            ["this says nothing about the domain\(if ($hs | length) > 1 then "s" else "" end) or this project: try again in a minute, which does no harm"]; []; []) | fornow] end)
         + (if $phase == "busy" and any($p.hosts[]; .o == "claim" or .o == "move" or .o == "wait" or .o == "full") then [error(
-            "this server's check of domains is busy with other projects' work, and did not get its turn in \($lockwait) seconds";
-            ["this says nothing about this project: try again in a minute"]; []; []) | fornow] else [] end);
+            "this server's check of domains is busy for now with other projects' work, and did not get its turn in \($lockwait) seconds";
+            ["this says nothing about this project: try again in a minute, which does no harm"]; []; []) | fornow] else [] end);
 
       # The stamp, the clear and the verdict, under the lock: every
       # unstamped entry stamped with its project's counter, read after

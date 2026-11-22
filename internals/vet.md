@@ -58,6 +58,7 @@
 - Say everything through `devopsy --say`, laid out as `report` lays out devopsy's own lines (details, then the fix, then hints), a command only as a remedy's.
 - Escape every value of the file a message shows and cut it at 200 characters (`shown`), and never show `basicauth.users`'s value: a line break in a value would make lines of its own, and a hash is a secret.
 - Start a label's message with its compose service (`service web:`) and a custom domain's with the domain, name the label key in full with the name filled in, and name the templates' setting where they set it (`PROXY_DOMAINS`, `${COMPOSE_PROJECT_NAME}`): a template's user never wrote the label.
+- Say `yet` or `for now` in the first line of a refusal for now, and in its details that trying again does no harm: a project user told neither changes what needs no change.
 - Say one message per problem, the labels of one problem in it, in the file's order of services, then custom domains, then what is only for now: the door counts them from `problems`.
 - Say a DNS answer whose status is no NOERROR or NXDOMAIN as the domain's DNS failing, with its status and the `dig` without `+short` as a hint, and only no answer (a timeout, a failed request, an answer that is no DNS) as the server's, for its admin: a resolver that answered reached DNS.
 - Say a custom domain's record as name, type and value on lines of their own, with the `dig` against `lib/doh`'s resolver as a hint, and a value found that is not the project's as a detail: it is public.

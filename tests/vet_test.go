@@ -1718,7 +1718,7 @@ devopsy: | if shop never does, the server's admin can take those containers down
 	stub(map[string]string{"slow.example.net": "rc 28", "bad.example.net": "status 2", "new.example.net": shopID})
 	vet("DNS failing", shop, file("shop-prod", "slow.example.net"), 3, "", `devopsy: error: slow.example.net could not be verified for now: the server's DNS lookup failed
 devopsy: | it asked for the TXT record at _devopsy.slow.example.net and got no answer (timed out after 20 seconds)
-devopsy: | this says nothing about the record or the project: try again in a few minutes
+devopsy: | this says nothing about the record or the project: try again in a few minutes, which does no harm
 devopsy: | if it keeps failing, tell the server's admin that this server cannot reach its DNS resolver (1.1.1.1)
 `)
 	vet("the domain's DNS failing", shop, file("shop-prod", "bad.example.net"), 3, "", `devopsy: error: bad.example.net could not be verified for now: its DNS failed
@@ -1733,8 +1733,8 @@ devopsy: | $ dig TXT _devopsy.bad.example.net @1.1.1.1
 	}
 	h.sh("/", nil, `for i in $(seq 100); do pgrep -f 'sleep 600[1]' >/dev/null && exit 0; sleep 0.1; done; exit 1`)
 	vet("the lock busy", shop, file("shop-prod", "new.example.net"), 3, "", `devopsy: waiting for this server's check of other projects' domains, 10 seconds at most
-devopsy: error: this server's check of domains is busy with other projects' work, and did not get its turn in 10 seconds
-devopsy: | this says nothing about this project: try again in a minute
+devopsy: error: this server's check of domains is busy for now with other projects' work, and did not get its turn in 10 seconds
+devopsy: | this says nothing about this project: try again in a minute, which does no harm
 `)
 	h.sh("/", nil, `pkill -f 'sleep 600[1]'; for i in $(seq 100); do pgrep -f 'sleep 600[1]' >/dev/null || exit 0; sleep 0.1; done; exit 1`)
 
