@@ -1104,15 +1104,14 @@ exit 0
 claims:
   x3.example.net shop ` + shopID + `
 `},
-		// Bug, kept (review round 4): a tombstone of the project's that no
-		// run stamped or bumped (a vet ended between its write and its
-		// verdict, a door cut before its bumps, a bump whose mutex wait
-		// ran out) counts toward its limit for good. Only a stamp phase
-		// stamps an entry and bumps a tombstone's counter, and a run whose
-		// hosts are all refused for the limit writes nothing, so it never
-		// reaches one: with nothing running, every try is refused for now
-		// until another project's run happens to stamp.
-		{name: "a tombstone of the project's never stamped still drains", claims: "x1.example.net - - from shop " + shopID + "\n",
+		// A domain let go that no run stamped or bumped (a vet ended
+		// between its write and its verdict, a door cut before its bumps,
+		// a bump whose mutex wait ran out) counts toward the limit only
+		// until a try: the try refused for the limit stamps it and bumps
+		// its counter, and the next one, with nothing running, takes the
+		// new domain. Else, a run refused for the limit writing nothing,
+		// the domain would count for good.
+		{name: "a domain let go that no run stamped is stamped by the try the limit refuses", claims: "x1.example.net - - from shop " + shopID + "\n",
 			file: siteFile("shop-prod", "x2.example.net"), steps: []vetStep{
 				{cap: 1, dns: map[string]string{"x2.example.net": shopID}},
 				{cap: 1, dns: map[string]string{"x2.example.net": shopID}},
@@ -1132,7 +1131,7 @@ exit 0
 claims:
   x2.example.net shop ` + shopID + `
 `},
-		{name: "a tombstone of the project's never bumped still drains", claims: "x1.example.net - - from shop " + shopID + " <=0\n",
+		{name: "a domain let go that no run bumped is bumped by the try the limit refuses", claims: "x1.example.net - - from shop " + shopID + " <=0\n",
 			file: siteFile("shop-prod", "x2.example.net"), steps: []vetStep{
 				{cap: 1, dns: map[string]string{"x2.example.net": shopID}},
 				{cap: 1, dns: map[string]string{"x2.example.net": shopID}},

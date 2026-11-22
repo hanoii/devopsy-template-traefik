@@ -13,7 +13,6 @@
 #   next lock                            mnt/claims.lock, the files read again
 #   next counters <project>...           those projects' generation counters
 #   next probe <project> <n> [...]       whether a start holds a generation <= n
-#   next capcounters | next capprobe     the same, for the limit's count apart
 #   next stamp [<claims>]                mnt/claims written when given, then phase stamp
 #
 # Any other output is the verdict:
@@ -39,11 +38,11 @@
 # is now), users (the live users, `user project id` lines), dns
 # (`host<TAB>curl's exit<TAB>answer` lines), containers and containers2
 # (the door's containers, as slurped objects, with havecontainers and
-# havecontainers2 true once read), counters (`project n` lines) and probes
-# (`project n held|free` lines), and capcounters and capprobes, the
-# same read for the limit's count of the domains a project let go, apart
-# from the stamp's. mode claims and mode failing take claims
-# and containers, with no file, for `domains claims` and Traefik's check.
+# havecontainers2 true once read), counters (`project n` lines, emptied by
+# lib/vet at each read and write of mnt/claims, so every counter here was
+# read after both) and probes (`project n held|free` lines). mode claims
+# and mode failing take claims and containers, with no file, for `domains
+# claims` and Traefik's check.
 #
 # A literal matcher: keys are compared as path arrays, values with ==,
 # startswith, endswith and split, characters through explode. No regex
@@ -402,11 +401,16 @@ def plural($n; $word): "\($n) \($word)\(if $n == 1 then "" else "s" end)";
 | (if $a.havecontainers2 == "true" then ($a.containers2 // []) | enrich($users) else null end) as $cs2
 | (($a.counters // "") | parsecounters) as $C
 | (($a.probes // "") | parseprobes) as $PR
-| (($a.capcounters // "") | parsecounters) as $CC
-| (($a.capprobes // "") | parseprobes) as $CP
 | {p: $project, id: $id} as $me
 | def same($x; $y): $x != null and $y != null and $x.p == $y.p and $x.id == $y.id;
   def islive($x): any(($users // [])[]; .p == $x.p and .id == $x.id);
+  # Whether an entry has drained, for the limit's count and for the stamp
+  # alike: stamped, its project's counter past its number, and no start
+  # holding a generation up to it (probed only then: no start takes such
+  # a file). Read from one store of counters, each read after mnt/claims
+  # was last read or written, so a stamp's counter is never one read
+  # before its entry's write.
+  def drained: .e != null and gt($C[.p]; .e) and $PR["\(.p) \(.e)"] == "free";
   def byhost: reduce .[] as $l ({}; .[$l.host] = $l);
   def say($level; $msg; $details; $fixes; $hints): {level: $level, msg: $msg, details: $details, fixes: $fixes, hints: $hints};
   def fix($text): {text: $text, cmds: []};
@@ -644,33 +648,34 @@ else
              fix("ask the server's admin for a higher limit (PROXY_VET_HOSTS in Traefik's settings)")]; []);
 
       # The limit counts, besides the project's domains, those it let go
-      # (tombstones naming it) until no start of its from before then
-      # runs, read from counters and probes of their own (CC, CP): the
-      # stamp's are read only after its write. Past it, the domains this
+      # (tombstones naming it) until they drain. Past it, the domains this
       # run would take (o claim or move) are refused for now (o full);
-      # kept, those it let go that still count.
+      # kept, those it let go that still count; due, when one of their
+      # entries is unstamped or its counter not past it, which only the
+      # stamp phase stamps and bumps, so the run goes through it.
       def full($cl; $mine; $hs):
         [$hs[] | select(.o == "claim" or .o == "move") | .host] as $take
         | [$cl[] | select(.holder == null and any(.from[]; same(.; $me))) | select(.host as $h | any($take[]; . == $h) | not)] as $tombs
         | (($mine + $take) | uniq | length) as $n
-        | if ($take | length) == 0 or $n + ($tombs | length) <= $capn then {hosts: $hs, kept: []}
+        | if ($take | length) == 0 or $n + ($tombs | length) <= $capn then {hosts: $hs, kept: [], due: false}
           else
-            [$tombs[] | .from[] | select(same(.; $me) and .e != null) | .e] as $es
-            | if ($es | length) > 0 and ($CC | has($project) | not) then {next: ["capcounters", $project]}
+            [$tombs[] | .from[] | select(same(.; $me))] as $es
+            | if any($es[]; .e != null) and ($C | has($project) | not) then {next: ["counters", $project]}
               else
-                ([$es[] | select(gt($CC[$project]; .)) | select(("\($project) \(.)") as $k | $CP | has($k) | not)] | unique) as $missp
-                | if ($missp | length) > 0 then {next: (["capprobe"] + [$missp[] | $project, .])}
+                ([$es[] | select(.e != null and gt($C[.p]; .e)) | .e | select(("\($project) \(.)") as $k | $PR | has($k) | not)] | unique) as $missp
+                | if ($missp | length) > 0 then {next: (["probe"] + [$missp[] | $project, .])}
                   else
-                    def counts: .e == null or (gt($CC[$project]; .e) | not) or $CP["\($project) \(.e)"] != "free";
-                    [$tombs[] | select(any(.from[]; same(.; $me) and counts)) | .host] as $kept
-                    | {kept: $kept, hosts: (if $n + ($kept | length) > $capn then [$hs[] | if .o == "claim" or .o == "move" then .o = "full" else . end] else $hs end)}
+                    [$tombs[] | select(any(.from[]; same(.; $me) and (drained | not))) | .host] as $kept
+                    | ($n + ($kept | length) > $capn) as $over
+                    | {kept: $kept, due: ($over and any($es[]; .e == null or (gt($C[.p]; .e) | not))),
+                       hosts: (if $over then [$hs[] | if .o == "claim" or .o == "move" then .o = "full" else . end] else $hs end)}
                   end
               end
           end;
 
       # plan: what the file asks of the claims as read, cl, under the cap:
       # {next} when it needs something first, {msgs} when the cap refuses,
-      # else {hosts: [{host, line, st, o}], needed, kept}. needed, the hosts the
+      # else {hosts: [{host, line, st, o}], needed, kept, due}. needed, the hosts the
       # cap counts, is there whenever the project's claims after the plan
       # would be past the cap and the plan may write (a new host, or one
       # waiting): a cap lowered since, as much as a new host, drops what
@@ -697,7 +702,7 @@ else
                        elif .st == "other" then (if any(.line.from[], .line.passed[]; same(.; $me)) then "nolonger" else "inuse" end)
                        else "unverified"
                        end)}]) as $f
-                    | if $f.next then $f else {needed: $needed, hosts: $f.hosts, kept: $f.kept} end
+                    | if $f.next then $f else {needed: $needed, hosts: $f.hosts, kept: $f.kept, due: $f.due} end
                   end
               end
           end;
@@ -848,7 +853,6 @@ else
             | [$probes[] | select(("\(.p) \(.e)") as $k | $PR | has($k) | not)] as $missp
             | if ($missp | length) > 0 then {next: (["probe"] + [$missp[] | .p, (.e | tostring)])}
               else
-                def drained: gt($C[.p]; .e) and $PR["\(.p) \(.e)"] == "free";
                 [$s[] | if mywait or .holder == null then .from |= map(select(drained | not)) else . end
                   | select(.holder != null or (.from | length) > 0)] as $d
                 | ([$d[] | select(.holder == null) | .from[] | select(gt($C[.p]; .e) | not) | {p, e}] | unique) as $drains
@@ -895,9 +899,17 @@ else
           else verdict({msgs: ($labelmsgs + messages($p; []; []; false))})
           end
         else
+          # A run that changes nothing, waits on nothing and owes no
+          # entry of the limit a stamp or a bump ends here. A new entry
+          # (fresh) is written before the stamp reads its counter. The
+          # stamp's plan is the one written, though the limit reads the
+          # counters again after the write: they only let more entries
+          # drain, and a run that writes either moves a host, which the
+          # limit did not refuse, or drops one, which takes the project
+          # past the limit whatever drained.
           planned($claims0; $p) as $pl
           | if $phase == "locked" then
-              if ($pl.claims | claimstext) == ($claims0 | claimstext) and (any($p.hosts[]; .o == "wait") | not) then
+              if ($pl.claims | claimstext) == ($claims0 | claimstext) and (any($p.hosts[]; .o == "wait") | not) and ($p.due | not) then
                 verdict({msgs: ($labelmsgs + messages($p; []; []; false))})
               elif $pl.fresh then "next " + (["stamp", ($pl.claims | claimstext)] | @sh)
               else "next stamp"

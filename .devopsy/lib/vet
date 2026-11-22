@@ -171,14 +171,16 @@ esac
 # by each run of vet.jq. Then what vet.jq has asked for so far: the live
 # users, mnt/claims as read for this judgement and as it is now (disk),
 # the DNS answers, the door's containers (for the cap, and for the
-# clear, read after the probes), the counters, the probes, and the
-# counters and probes of the domains the project let go, for the limit,
-# apart: the stamp's counters are read after its write, never before.
+# clear, read after the probes), the counters and the probes. The
+# counters are emptied at each read and write of mnt/claims (read_state,
+# write_claims), so a counter vet.jq has was read after both: a stamp
+# never takes one read before its entry's write. The probes are kept: a
+# generation found free stays free, and one found held only waits.
 # shellcheck disable=SC2016 # jq's program
 jq -c 'def each(f): if type == "object" then map_values(if type == "object" then f else null end) else null end;
   {name: .name, services: (.services | each({labels: .labels})), networks: (.networks | each({name: .name, external: .external}))}' \
   >"$t/file" 2>"$t/jqerr" || for_admin "$checkname failed: jq could not read the file" "$(cat "$t/jqerr")"
-for f in users claims disk dns containers containers2 counters probes capcounters capprobes; do : >"$t/$f"; done
+for f in users claims disk dns containers containers2 counters probes; do : >"$t/$f"; done
 state=false
 havec=false
 havec2=false
@@ -192,7 +194,6 @@ judge() {
   if [ "$state" = true ]; then
     set -- --rawfile users "$t/users" --rawfile claims "$t/claims" --rawfile disk "$t/disk" --rawfile dns "$t/dns" \
       --rawfile counters "$t/counters" --rawfile probes "$t/probes" \
-      --rawfile capcounters "$t/capcounters" --rawfile capprobes "$t/capprobes" \
       --slurpfile containers "$t/containers" --arg havecontainers "$havec" \
       --slurpfile containers2 "$t/containers2" --arg havecontainers2 "$havec2"
   fi
@@ -204,12 +205,14 @@ judge() {
 }
 
 # read_state: the live users and mnt/claims, for this judgement: read
-# again under the lock, never kept from before it.
+# again under the lock, never kept from before it, the counters read
+# again after it.
 read_state() {
   cat -- "$DEVOPSY_DOOR_USERS" >"$t/users" 2>"$t/err" ||
     for_admin "$checkname cannot read the list of project users ($DEVOPSY_DOOR_USERS)" "$(cat "$t/err")"
   read_claims
   cp "$t/claims" "$t/disk"
+  : >"$t/counters"
   state=true
 }
 
@@ -238,13 +241,15 @@ release_lock() {
   locked=false
 }
 
-# write_claims TEXT: mnt/claims replaced whole, by rename, under the lock.
+# write_claims TEXT: mnt/claims replaced whole, by rename, under the
+# lock, the counters read again after it.
 write_claims() {
   [ "$locked" = true ] || for_admin "$checkname gave no verdict"
   if ! printf '%s' "$1" >"$claims.tmp" || ! mv -f "$claims.tmp" "$claims"; then
     for_admin "$checkname cannot write its record of custom domains ($claims)"
   fi
   printf '%s' "$1" >"$t/disk"
+  : >"$t/counters"
 }
 
 # The TXT records at _devopsy.<host>, asked at once, in one run of the
@@ -368,12 +373,9 @@ next() {
       phase=stamp
       ;;
     counters) read_counters "$t/counters" "$@" ;;
-    capcounters) read_counters "$t/capcounters" "$@" ;;
-    probe | capprobe)
-      to=$t/probes
-      [ "$what" = probe ] || to=$t/capprobes
+    probe)
       while [ $# -ge 2 ]; do
-        printf '%s %s %s\n' "$1" "$2" "$(probe "$1" "$2")" >>"$to"
+        printf '%s %s %s\n' "$1" "$2" "$(probe "$1" "$2")" >>"$t/probes"
         shift 2
       done
       ;;
