@@ -44,7 +44,7 @@ devopsy-template-traefik is the Traefik reverse proxy for a devopsy server, run 
 
 ### Reviews
 
-- A review round is two independent reviewers, one on Opus and one on Fable, on the task's branch in its worktree.
+- A review round is two independent reviewers, one on Opus and one on Mythos, on the task's branch in its worktree.
 - A review brief lists what earlier rounds found and states Tests and checks' two limits, mixed versions and lean checks: findings of those kinds are not fixed.
 - A review brief also asks for the same pattern written twice, for workarounds of the design (Refactors) and for fixes of a symptom.
 - A reviewer writes what it tests into the repository as `test:` commits on the task's branch, a failing test that proves a bug kept with a comment naming it, never product code: a harness outside the repository is lost with its round.
