@@ -51,7 +51,7 @@ devopsy-template-traefik is the Traefik reverse proxy for a devopsy server, run 
 - While building or after a review, a bug, an edge case, a name or a verified finding is decided and fixed without asking, a fix with its failing test first, and said in the summary; only what changes the agreed design or user-facing behavior is asked.
 - A fix says whether it reaches the cause or only a symptom, and one of a symptom is flagged before it is built: its cause stays, and breaks the next thing.
 - Before a branch merges, a review's tests move into the files of what they cover, named for what they check, each comment saying what the test keeps true: a name or file after its round says only when it was written, and a comment naming a bug reads as an open one after its fix.
-- At most two rounds per branch: after the second round's fixes, the tests, the end-to-end suite and a hand test cover the rest.
+- At most two rounds per branch, four for a big change (for example a new feature, a security fix, a refactor across packages), and none after a round whose reviewers find nothing to fix: after the last round's fixes, the tests, the end-to-end suite and a hand test cover the rest.
 
 ### Servers and names
 
