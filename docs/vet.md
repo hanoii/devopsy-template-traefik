@@ -30,23 +30,31 @@ which gives it one (`devopsy --project-users` lists each project's id).
 Without an id, every start of a file with a custom domain is refused,
 for the server's admin to fix.
 
-Set it only once every project user's environments run on names of the
-form below, `<compose name>_<word>`, as the devopsy site templates (whoami,
-drupal11, registry) write them, and every project with a custom domain
-has published its record ([Custom domains](#custom-domains)), at a time
-when no project user's command is starting containers: from then on, the
-door refuses any start whose labels the vet refuses, and a start begun
-before is never checked. In the deploy user's
-`~/.config/devopsy/config.yaml`, name the script in Traefik's current
-release, under the server's release root (the deploy user's home unless
-`releases: root` says otherwise):
+Until it is set, the door refuses every project user's `traefik.*`
+label (devopsy-cli's code `W0013`), so set it once Traefik is released,
+at a time when no project user's command is starting containers: from
+then on, the door refuses any start whose labels the vet refuses, and a
+start begun before is never checked. A project user's environment still
+running on names older than the form below, `<compose name>_<word>`, as
+the devopsy site templates (whoami, drupal11, registry) write them,
+keeps running, and takes them at its next release with a current
+template; until it does, no project can take a custom domain, so each
+project with one publishes its record ([Custom domains](#custom-domains))
+meanwhile. In the deploy user's `~/.config/devopsy/config.yaml`, name
+the script in Traefik's current release, under the server's release root
+(the deploy user's home unless `releases: root` says otherwise):
 
 ```yaml
 door:
   vets:
     - prefix: traefik.
       command: /home/devopsy/traefik/prod/current/.devopsy/lib/vet
+  labels: [org.opencontainers.]
 ```
+
+`labels` lets through the metadata most images carry, which the door
+otherwise refuses on a project user's image
+([devopsy-cli's project users doc](https://github.com/hanoii/devopsy-cli/blob/main/docs/project-users.md#shared-networks-roles-and-vets)).
 
 Through `current`, a rollback of Traefik rolls its vet back with it. With
 no Traefik released, the vet cannot run, and the door refuses every start
