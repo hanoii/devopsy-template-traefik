@@ -324,7 +324,7 @@ func TestVetSettings(t *testing.T) {
 	}{
 		{nil, "\n", "20\n", defined("ENTRYPOINTS")},
 		{map[string]string{"PROXY_BASE_DOMAIN": "vm1.example.com", "PROXY_VET_HOSTS": "7"}, "vm1.example.com\n", "7\n", defined("ENTRYPOINTS")},
-		{map[string]string{"PROXY_TUNNEL_ONLY": "true"}, "\n", "20\n", "tunnel\n"},
+		{map[string]string{"PROXY_TUNNEL_ONLY": "true", "PROXY_BASE_DOMAIN": "vm1.example.com"}, "vm1.example.com\n", "20\n", "tunnel\n"},
 	} {
 		h.sh(dir, c.env, `devopsy t vet_settings`)
 		for file, want := range map[string]string{
@@ -335,6 +335,15 @@ func TestVetSettings(t *testing.T) {
 				t.Errorf("%v: mnt/vet/%s: %q, want %q", c.env, file, got, want)
 			}
 		}
+	}
+	// The tunnel the one entrypoint left: a router naming another is told to use it.
+	whoami, err := os.ReadFile(filepath.Join("testdata", "vet", "whoami-base.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	door := map[string]string{"DEVOPSY_DOOR_PROJECT": "shop", "DEVOPSY_DOOR_JOINABLE": "traefik", "DEVOPSY_DOOR_PROJECT_ID": "5f3a9c1e7d2b4a60"}
+	if _, said, code := h.run(dir, door, string(whoami), ".devopsy/lib/vet"); code != 1 || !strings.Contains(said, "this server has no entrypoint websecure for a project") || !strings.Contains(said, "use tunnel\n") {
+		t.Errorf("a router naming websecure on a tunnel-only server: exit %d, said:\n%s", code, said)
 	}
 }
 

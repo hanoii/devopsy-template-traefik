@@ -556,7 +556,7 @@ else
             + ["under \($base) the server gives each environment one address, and this one's is \($N).\($base)"];
           [fix("use \($N).\($base), or a domain of the project's own (PROXY_DOMAINS in a devopsy template)")]; [])
       elif $p.t == "ep" then
-        error(svcmsg("this server has no entrypoint \($p.ep | shown) for a project"); labels; [fix("use one or more of: " + ($eps | join(", ")))]; [])
+        error(svcmsg("this server has no entrypoint \($p.ep | shown) for a project"); labels; [fix(if ($eps | length) == 1 then "use \($eps[0])" else "use one or more of: " + ($eps | join(", ")) end)]; [])
       elif $p.t == "resolver" then
         error(svcmsg("this server has no certificate resolver named \($p.resolver | shown)"); labels; [fix("use one of: " + ($resolvers | join(", ")))]; [])
       elif $p.t == "noport" then
