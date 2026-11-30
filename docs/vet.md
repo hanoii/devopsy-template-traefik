@@ -91,7 +91,9 @@ For the environment `prod` of a project `shop`, its compose name
     as the registry's pull router writes it;
   - ``HostRegexp(`^app\.localhost$`)``, the templates' rule while they
     have no host.
-- A router's `entrypoints`, among `web`, `websecure` and `tunnel`; its
+- A router's `entrypoints`, among `web`, `websecure` and `tunnel`, or
+  `tunnel` alone on a server whose sites are all tunneled
+  (`PROXY_TUNNEL_ONLY=true`); its
   `priority`, a number; `tls=true`; `tls.certresolver`, among
   `le-http01`, `le-dns01-selfhosted` and `le-dns01-cloudflare`; its
   `service`, the project's own; its `middlewares`, the project's own and

@@ -117,18 +117,22 @@ warn_unvetted() {
 }
 
 # vet_settings: what lib/vet reads, in mnt/vet/, a file a setting, one
-# value a line: the base domain (empty: none), the entrypoints and the
-# resolvers, the most custom domains a project may hold (PROXY_VET_HOSTS),
-# the curl image and the environment's uid, for the containers it runs.
-# Written by deploy, as static_env writes mnt/traefik.env: the vet runs on
-# a project user's start, when .env may hold a change not yet deployed.
+# value a line: the base domain (empty: none), the entrypoints (tunnel
+# alone on a server whose sites are all tunneled, PROXY_TUNNEL_ONLY, so no
+# project user's router opens web or websecure there) and the resolvers,
+# the most custom domains a project may hold (PROXY_VET_HOSTS), the curl
+# image and the environment's uid, for the containers it runs. Written by
+# deploy, as static_env writes mnt/traefik.env: the vet runs on a project
+# user's start, when .env may hold a change not yet deployed.
 vet_settings() {
   mkdir -p "$dir/mnt/vet"
   _curl=$(quiet config --images curl) || die "could not read the curl service's image"
   write_if_changed "$dir/mnt/vet/base-domain" "${PROXY_BASE_DOMAIN:-}
 " || true
+  _eps=$site_entrypoints
+  [ "${PROXY_TUNNEL_ONLY:-}" != true ] || _eps=tunnel
   # shellcheck disable=SC2086 # the lists, a word each
-  write_if_changed "$dir/mnt/vet/entrypoints" "$(printf '%s\n' $site_entrypoints)
+  write_if_changed "$dir/mnt/vet/entrypoints" "$(printf '%s\n' $_eps)
 " || true
   # shellcheck disable=SC2086
   write_if_changed "$dir/mnt/vet/resolvers" "$(printf '%s\n' $resolvers)

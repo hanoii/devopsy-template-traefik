@@ -293,7 +293,8 @@ func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) 
 
 // The vet's settings in mnt/vet/, as deploy writes them (vet_settings):
 // the entrypoints and resolvers a project may name are the ones
-// compose.yaml defines for sites, the curl image compose.yaml's, the
+// compose.yaml defines for sites, tunnel alone on a server whose sites are
+// all tunneled (PROXY_TUNNEL_ONLY), the curl image compose.yaml's, the
 // environment's uid, the base domain and the cap.
 func TestVetSettings(t *testing.T) {
 	h, dir := project(t, "vetsettings", nil)
@@ -318,15 +319,16 @@ func TestVetSettings(t *testing.T) {
 	}
 	uid := h.sh(dir, nil, `devopsy t 'echo "$DEVOPSY_UID"'`)
 	for _, c := range []struct {
-		env        map[string]string
-		base, hcap string
+		env             map[string]string
+		base, hcap, eps string
 	}{
-		{nil, "\n", "20\n"},
-		{map[string]string{"PROXY_BASE_DOMAIN": "vm1.example.com", "PROXY_VET_HOSTS": "7"}, "vm1.example.com\n", "7\n"},
+		{nil, "\n", "20\n", defined("ENTRYPOINTS")},
+		{map[string]string{"PROXY_BASE_DOMAIN": "vm1.example.com", "PROXY_VET_HOSTS": "7"}, "vm1.example.com\n", "7\n", defined("ENTRYPOINTS")},
+		{map[string]string{"PROXY_TUNNEL_ONLY": "true"}, "\n", "20\n", "tunnel\n"},
 	} {
 		h.sh(dir, c.env, `devopsy t vet_settings`)
 		for file, want := range map[string]string{
-			"entrypoints": defined("ENTRYPOINTS"), "resolvers": defined("CERTIFICATESRESOLVERS"), "curl-image": curl[1] + "\n",
+			"entrypoints": c.eps, "resolvers": defined("CERTIFICATESRESOLVERS"), "curl-image": curl[1] + "\n",
 			"uid": uid, "base-domain": c.base, "hosts-cap": c.hcap,
 		} {
 			if got := h.sh(dir, nil, "cat .devopsy/mnt/vet/"+file); got != want {
