@@ -49,12 +49,7 @@ door:
   vets:
     - prefix: traefik.
       command: /home/devopsy/traefik/prod/current/.devopsy/lib/vet
-  labels: [org.opencontainers.]
 ```
-
-`labels` lets through the metadata most images carry, which the door
-otherwise refuses on a project user's image
-([devopsy-cli's project users doc](https://github.com/hanoii/devopsy-cli/blob/main/docs/project-users.md#shared-networks-roles-and-vets)).
 
 Through `current`, a rollback of Traefik rolls its vet back with it. With
 no Traefik released, the vet cannot run, and the door refuses every start
