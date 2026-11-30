@@ -1,0 +1,44 @@
+{
+  "name": "shop-prod",
+  "networks": {
+    "private": {
+      "name": "shop-prod_private",
+      "ipam": {},
+      "internal": true
+    },
+    "proxy": {
+      "name": "shop-prod_proxy",
+      "ipam": {}
+    }
+  },
+  "services": {
+    "web": {
+      "cap_drop": [
+        "ALL"
+      ],
+      "command": null,
+      "entrypoint": null,
+      "image": "traefik/whoami:v1.12",
+      "labels": {
+        "": "",
+        "devopsy.import.PROXY_BASE_DOMAIN": "proxy/BASE_DOMAIN",
+        "traefik.docker.network": "shop-prod_proxy",
+        "traefik.enable": "true",
+        "traefik.http.middlewares.shop-prod_auth.basicauth.users": "",
+        "traefik.http.routers.shop-prod_web.middlewares": "hold@file",
+        "traefik.http.routers.shop-prod_web.rule": "HostRegexp(`^app\\.localhost$$`)",
+        "traefik.http.services.shop-prod_web.loadbalancer.server.port": "80"
+      },
+      "networks": {
+        "private": null,
+        "proxy": null
+      },
+      "read_only": true,
+      "restart": "unless-stopped",
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "user": "61000:61000"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+# DNS over HTTPS, sourced by the scripts that run in the curl image
+# (commands/domains' checks, lib/vet's TXT records): the host's resolver
+# caches a missing record, and a record just added must be seen at once.
+# lib/vet sources it on the host too, for the resolver's address it
+# names in what it says. POSIX sh.
+
+# The resolver every check asks.
+doh_resolver=1.1.1.1
+
+# doh NAME TYPE [SECONDS]: the resolver's JSON answer for NAME's TYPE
+# records on stdout, within SECONDS (10 by default); curl's exit.
+doh() {
+  curl -s --max-time "${3:-10}" -H "accept: application/dns-json" "https://$doh_resolver/dns-query?name=$1&type=$2"
+}

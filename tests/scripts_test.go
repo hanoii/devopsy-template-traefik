@@ -37,6 +37,10 @@ func TestCheckSettings(t *testing.T) {
 		{map[string]string{"PROXY_BASE_DOMAIN": "example.com."}, "PROXY_BASE_DOMAIN is not a domain name"},
 		{map[string]string{"PROXY_BASE_DOMAIN": "vm1..example.com"}, "PROXY_BASE_DOMAIN is not a domain name"},
 		{map[string]string{"PROXY_BASE_DOMAIN": "VM1.example.com"}, "PROXY_BASE_DOMAIN is not a domain name"},
+		{map[string]string{"PROXY_VET_HOSTS": "5"}, ""},
+		{map[string]string{"PROXY_VET_HOSTS": ""}, ""},
+		{map[string]string{"PROXY_VET_HOSTS": "0"}, "PROXY_VET_HOSTS must be a number"},
+		{map[string]string{"PROXY_VET_HOSTS": "twenty"}, "PROXY_VET_HOSTS must be a number"},
 	} {
 		out, err := h.shErr(dir, c.env, "devopsy check")
 		switch {
@@ -46,6 +50,47 @@ func TestCheckSettings(t *testing.T) {
 			t.Errorf("%v: passed, want %q: %s", c.env, c.want, out)
 		case c.want != "" && !strings.Contains(out, c.want):
 			t.Errorf("%v: want %q in: %s", c.env, c.want, out)
+		}
+	}
+
+	// On a server with project users (the door's group), the host's jq and
+	// flock, which lib/vet runs, first: elsewhere neither is needed.
+	root := func(script string) {
+		t.Helper()
+		if out, err := docker("exec", h.name, "sh", "-c", script); err != nil {
+			t.Fatalf("%s: %v: %s", script, err, out)
+		}
+	}
+	t.Cleanup(func() {
+		_, _ = docker("exec", h.name, "sh", "-c", `for f in /usr/bin/jq /usr/bin/flock; do [ ! -e "$f.away" ] || mv "$f.away" "$f"; done; groupdel devopsy-projects || true`)
+	})
+	for _, c := range []struct {
+		users bool
+		away  string
+		want  string // empty: passes
+	}{
+		{false, "jq", ""},
+		{true, "", ""},
+		{true, "jq", "needs jq on the host"},
+		{true, "flock", "needs flock on the host"},
+	} {
+		if c.users {
+			root("getent group devopsy-projects >/dev/null || groupadd devopsy-projects")
+		}
+		if c.away != "" {
+			root("mv /usr/bin/" + c.away + " /usr/bin/" + c.away + ".away")
+		}
+		// A missing tool is said before a setting's refusal.
+		env := map[string]string(nil)
+		if c.want != "" {
+			env = map[string]string{"PROXY_CERTRESOLVER": "letsencrypt"}
+		}
+		out, err := h.shErr(dir, env, "devopsy check")
+		if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(out, c.want)) {
+			t.Errorf("project users %v, %s away: %v: %s", c.users, c.away, err, out)
+		}
+		if c.away != "" {
+			root("mv /usr/bin/" + c.away + ".away /usr/bin/" + c.away)
 		}
 	}
 }

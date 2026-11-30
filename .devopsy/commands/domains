@@ -1,6 +1,7 @@
 #!/bin/sh
-## Description: DNS, certificate and next step per host this Traefik routes (domains [<compose project>] [--retry])
+## Description: DNS, certificate and next step per host this Traefik routes (domains [<compose project>] [--retry] | domains claims)
 # devopsy @<server>-traefik domains [<compose project>] [--retry]
+# devopsy @<server>-traefik domains claims
 #
 # For a compose project (like whoami-prod), the hosts its running containers'
 # Traefik rules name; without one, every host Traefik routes and its
@@ -16,6 +17,10 @@
 #   --retry  ask Traefik for missing certificates again (lib/retry), then
 #            check again. The request is withdrawn once every certificate
 #            exists.
+#
+# claims: project users' custom domains, as lib/vet records which project
+# each is (mnt/claims), with the containers serving each, and their
+# containers whose Traefik labels lib/vet does not take (docs/vet.md).
 set -eu
 # Hosts like *.example.org are words, never file patterns.
 set -f
@@ -23,11 +28,12 @@ set -f
 
 project=
 retry=0
+[ "$*" != claims ] || exec "$dir/lib/vet" --claims
 for a in "$@"; do
   case $a in
     --retry) retry=1 ;;
     -h | --help)
-      sed -n '3,18p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '3,23p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     -*) die "usage: domains [<compose project>] [--retry]" ;;
@@ -61,31 +67,30 @@ project_hosts() {
 
 # Network checks from this server, in the curl service: the server's IP on
 # the first line, then one tab-separated line per name (jq turns them into
-# JSON). DNS over HTTPS from 1.1.1.1, the certificate this server presents
+# JSON). DNS over HTTPS (lib/doh), the certificate this server presents
 # (issuer and expiry from an unverified handshake's verbose output, valid
 # from a verified one's), and a request through what DNS returns. Names
 # in $TUNNELED have no port here: no handshake with this server, and the
 # request's Cloudflare error code (1033) from its body.
 # shellcheck disable=SC2016
-check_script='
+check_script=$(cat "$dir/lib/doh")'
 if [ -z "$IP" ]; then
-  IP=$(curl -s --max-time 10 https://1.1.1.1/cdn-cgi/trace | sed -n "s/^ip=\([0-9.]*\)$/\1/p")
+  IP=$(curl -s --max-time 10 "https://$doh_resolver/cdn-cgi/trace" | sed -n "s/^ip=\([0-9.]*\)$/\1/p")
 fi
 IP=${IP:-$FALLBACK_IP}
 printf "%s\n" "$IP"
-doh() { curl -s --max-time 10 -H "accept: application/dns-json" "https://1.1.1.1/dns-query?name=$1&type=$2" || echo null; }
 for name; do
   base=${name#devopsy-wildcard.}
-  a=$(doh "$name" A)
+  a=$(doh "$name" A || echo null)
   case $a in "{"*) a=$(printf "%s" "$a" | tr -d "\t\n\r") ;; *) a=null ;; esac
-  challenge=$(doh "_acme-challenge.$base" CNAME)
+  challenge=$(doh "_acme-challenge.$base" CNAME || echo null)
   case $challenge in "{"*) challenge=$(printf "%s" "$challenge" | tr -d "\t\n\r") ;; *) challenge=null ;; esac
   issuer= expire= valid=false cferror=
   case " $TUNNELED " in
     *" $name "*)
       # Headers, then the start of the body: Cloudflare answers curl with
       # "error code: <n>".
-      headers=$(curl -s -D - --max-time 10 -H "X-Devopsy-Hold: no" --doh-url https://1.1.1.1/dns-query "https://$name/" 2>/dev/null | head -c 8192 || true)
+      headers=$(curl -s -D - --max-time 10 -H "X-Devopsy-Hold: no" --doh-url "https://$doh_resolver/dns-query" "https://$name/" 2>/dev/null | head -c 8192 || true)
       cferror=$(printf "%s\n" "$headers" | sed -n "s/^error code: \([0-9]*\).*/\1/p" | head -n 1)
       ;;
     *)
@@ -94,7 +99,7 @@ for name; do
       expire=$(printf "%s\n" "$info" | sed -n "s/^\*  expire date: //p" | head -n 1)
       expire=$(date -u -D "%b %e %H:%M:%S %Y GMT" -d "$expire" +%F 2>/dev/null || printf "%s" "$expire")
       curl -sv -o /dev/null --max-time 10 --resolve "$name:443:$IP" "https://$name/" 2>&1 | grep -q "^\*  *SSL certificate verify ok" && valid=true
-      headers=$(curl -s -o /dev/null -D - --max-time 10 -H "X-Devopsy-Hold: no" --doh-url https://1.1.1.1/dns-query "https://$name/" 2>/dev/null || true)
+      headers=$(curl -s -o /dev/null -D - --max-time 10 -H "X-Devopsy-Hold: no" --doh-url "https://$doh_resolver/dns-query" "https://$name/" 2>/dev/null || true)
       ;;
   esac
   status=$(printf "%s\n" "$headers" | sed -n "1s/^HTTP[^ ]* \([0-9]*\).*/\1/p")
@@ -109,7 +114,7 @@ for name; do
   # No HTTPS answer: Cloudflare still answers plain HTTP when its edge has
   # no certificate for the name (status stays 0).
   if [ -z "$status" ]; then
-    curl -s -o /dev/null -D - --max-time 10 --doh-url https://1.1.1.1/dns-query "http://$name/" 2>/dev/null | grep -qi "^cf-ray:" && cf=true
+    curl -s -o /dev/null -D - --max-time 10 --doh-url "https://$doh_resolver/dns-query" "http://$name/" 2>/dev/null | grep -qi "^cf-ray:" && cf=true
   fi
   printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" "$name" "$a" "$challenge" "$issuer" "$expire" "$valid" "${status:-0}" "$cf" "$cferror" "$held"
 done

@@ -28,7 +28,7 @@ devopsy sets) under the base domain, beside its own domains:
 labels:
   - devopsy.import.PROXY_BASE_DOMAIN=proxy/BASE_DOMAIN
   - traefik.enable=true
-  - traefik.http.routers.whoami-prod.rule=Host(`whoami-prod.vm1.example.com`) || Host(`example.org`)
+  - traefik.http.routers.whoami-prod_web.rule=Host(`whoami-prod.vm1.example.com`) || Host(`example.org`)
 ```
 
 How the project builds that rule for each environment is its own choice.
@@ -94,3 +94,33 @@ again (`lib/retry`, no restart), then checks again. Once every routed host
 has a valid certificate, `domains` withdraws the request, and Traefik keeps
 and renews the certificates without it. The checks run in the `curl`
 service (profile `tools`), so the host needs no `curl` or `dig`.
+
+## Project users' domains
+
+On a server with project users, `lib/vet` records which project each
+custom domain is, once the domain's DNS record shows it ([Project users'
+labels](vet.md#custom-domains)). `domains claims` lists that record:
+
+```sh
+devopsy @vm1-traefik domains claims
+```
+
+```
+custom domains of project users (mnt/claims):
+  shop.example.net  shop 5f3a9c1e7d2b4a60
+    served by devopsy-shop  shop-prod  shop-prod-web-1 (running)
+  www.example.org  blog 0123456789abcdef, waiting for older starts and other projects' containers
+    starts of shop 5f3a9c1e7d2b4a60 up to generation 3
+    served by devopsy-shop  shop-prod  shop-prod-web-1 (running)
+project users' containers whose Traefik labels lib/vet does not take, each held as serving every custom domain:
+  devopsy-news  news-prod  news-prod-web-1 (running)
+```
+
+Each domain shows its project and id, and every project user's container
+set to serve it: its user, compose project, name and state. A domain
+that moved is waiting while a start of the old project's begun before
+the move may still run, or another project's container serves it. A
+domain with no project (`no project's`) was let go at the limit and is
+kept only until such starts have ended. The last list is the containers
+the vet holds as serving every domain, which keep any new domain from
+going live until each is released again or removed.

@@ -8,6 +8,7 @@
 # - Values detected once and kept in .env, so a plain `devopsy up` works
 #   later: the Docker socket's group, and acme-dns's public IP.
 # - The public wildcard certificate (PROXY_BASE_DOMAIN), or none.
+# - What lib/vet reads, in mnt/vet/ (vet_settings).
 # - Static settings: the entrypoints' middlewares and trust, the default
 #   entrypoints (static_env), and trusted proxies' ranges, fetched again
 #   (`devopsy proxies refresh`). The tunnel network's subnet is only known
@@ -27,6 +28,7 @@ set -eu
 check_settings
 
 mkdir -p "$dir/mnt/dynamic" "$dir/mnt/proxies"
+vet_settings
 
 # GNU stat: on macOS the socket is root's and the default of 0 works.
 if [ -z "${PROXY_DOCKER_GID:-}" ] && gid=$(stat -c %g /var/run/docker.sock 2>/dev/null); then

@@ -4,7 +4,9 @@
 # owns mnt/letsencrypt and mnt/acmedns and everything in them, files mode
 # 600: the deploy user running these scripts cannot read them. Anything
 # touching them runs in a container as that uid (in_traefik).
-# jq comes from the jq service, so the host needs neither jq nor curl.
+# jq comes from the jq service, so the host needs neither jq nor curl;
+# only lib/vet, which sources nothing here, runs the host's jq (and
+# check_vet_tools and domains claims, through it).
 
 dir=${DEVOPSY_PROJECT_DIR:?run through devopsy}
 
@@ -15,6 +17,26 @@ die() {
 
 warn() {
   echo "$(basename "$0"): $*" >&2
+}
+
+# The certificate resolvers, as compose.yaml defines them, the DNS-01
+# ones apart (a wildcard's), and the entrypoints sites use. Traefik's own
+# entrypoints, traefik (the API) and hold (the loopback), are no site's.
+dns01_resolvers='le-dns01-selfhosted le-dns01-cloudflare'
+resolvers="le-http01 $dns01_resolvers"
+site_entrypoints='web websecure tunnel'
+
+# or_list WORD...: the words as a list, joined by commas and a last "or".
+or_list() {
+  _list=
+  while [ $# -gt 0 ]; do
+    if [ -z "$_list" ]; then _list=$1
+    elif [ $# -eq 1 ]; then _list="$_list or $1"
+    else _list="$_list, $1"
+    fi
+    shift
+  done
+  printf '%s' "$_list"
 }
 
 # check_settings: refuses settings Traefik would take without a word. A
@@ -33,13 +55,15 @@ usable_resolver() {
   esac
 }
 check_settings() {
-  case ${PROXY_CERTRESOLVER:-le-http01} in
-    le-http01 | le-dns01-selfhosted | le-dns01-cloudflare) ;;
-    *) die "PROXY_CERTRESOLVER must be le-http01, le-dns01-selfhosted or le-dns01-cloudflare: $PROXY_CERTRESOLVER" ;;
+  # shellcheck disable=SC2086 # the lists, a word each
+  case " $resolvers " in
+    *" ${PROXY_CERTRESOLVER:-le-http01} "*) ;;
+    *) die "PROXY_CERTRESOLVER must be $(or_list $resolvers): $PROXY_CERTRESOLVER" ;;
   esac
-  case ${PROXY_WILDCARD_CERTRESOLVER:-auto} in
-    auto | le-dns01-selfhosted | le-dns01-cloudflare | none) ;;
-    *) die "PROXY_WILDCARD_CERTRESOLVER must be auto, le-dns01-selfhosted, le-dns01-cloudflare or none: $PROXY_WILDCARD_CERTRESOLVER" ;;
+  # shellcheck disable=SC2086
+  case " auto $dns01_resolvers none " in
+    *" ${PROXY_WILDCARD_CERTRESOLVER:-auto} "*) ;;
+    *) die "PROXY_WILDCARD_CERTRESOLVER must be $(or_list auto $dns01_resolvers none): $PROXY_WILDCARD_CERTRESOLVER" ;;
   esac
   # Anything but true would leave every site on the server's open ports.
   case ${PROXY_TUNNEL_ONLY:-} in
@@ -59,6 +83,66 @@ check_settings() {
   case ${PROXY_BASE_DOMAIN:-} in
     *[!a-z0-9.-]* | .* | *. | *..*) die "PROXY_BASE_DOMAIN is not a domain name: $PROXY_BASE_DOMAIN" ;;
   esac
+  case ${PROXY_VET_HOSTS:-20} in
+    '' | *[!0-9]* | 0*) die "PROXY_VET_HOSTS must be a number above 0: $PROXY_VET_HOSTS" ;;
+  esac
+}
+
+# check_vet_tools: on a server with project users (the door's group,
+# devopsy-projects), the host's tools lib/vet runs on their starts, as
+# it finds them with its own PATH (lib/vet --tools): without them the door
+# refuses every start of theirs.
+check_vet_tools() {
+  getent group devopsy-projects >/dev/null 2>&1 || return 0
+  _missing=$("$dir/lib/vet" --tools) || die "could not run lib/vet"
+  for _tool in $_missing; do
+    case $_tool in
+      jq) die "this server has project users, and the check of their Traefik labels (lib/vet) needs jq on the host: install Debian's package jq" ;;
+      flock) die "this server has project users, and the check of their Traefik labels (lib/vet) needs flock on the host: install Debian's package util-linux" ;;
+      *) die "this server has project users, and the check of their Traefik labels (lib/vet) needs $_tool on the host" ;;
+    esac
+  done
+}
+
+# warn_unvetted: on a server with project users, each of their containers
+# whose labels fail lib/vet's label-shape check (lib/vet --failing): the
+# vet holds one as serving every host, so until it is released again or
+# removed, no project user's new custom domain goes live.
+warn_unvetted() {
+  getent group devopsy-projects >/dev/null 2>&1 || return 0
+  _failing=$("$dir/lib/vet" --failing) || die "could not list the project users' containers lib/vet does not take"
+  [ -n "$_failing" ] || return 0
+  warn "warning: these project users' containers have Traefik labels lib/vet does not take, so no project user's new custom domain goes live until each is released again or removed:"
+  printf '%s\n' "$_failing" | sed 's/^/  /' >&2
+}
+
+# vet_settings: what lib/vet reads, in mnt/vet/, a file a setting, one
+# value a line: the base domain (empty: none), the entrypoints (tunnel
+# alone on a server whose sites are all tunneled, PROXY_TUNNEL_ONLY, so no
+# project user's router opens web or websecure there) and the resolvers,
+# the most custom domains a project may hold (PROXY_VET_HOSTS), the curl
+# image and the environment's uid, for the containers it runs. Written by
+# deploy, as static_env writes mnt/traefik.env: the vet runs on a project
+# user's start, when .env may hold a change not yet deployed.
+vet_settings() {
+  mkdir -p "$dir/mnt/vet"
+  _curl=$(quiet config --images curl) || die "could not read the curl service's image"
+  write_if_changed "$dir/mnt/vet/base-domain" "${PROXY_BASE_DOMAIN:-}
+" || true
+  _eps=$site_entrypoints
+  [ "${PROXY_TUNNEL_ONLY:-}" != true ] || _eps=tunnel
+  # shellcheck disable=SC2086 # the lists, a word each
+  write_if_changed "$dir/mnt/vet/entrypoints" "$(printf '%s\n' $_eps)
+" || true
+  # shellcheck disable=SC2086
+  write_if_changed "$dir/mnt/vet/resolvers" "$(printf '%s\n' $resolvers)
+" || true
+  write_if_changed "$dir/mnt/vet/hosts-cap" "${PROXY_VET_HOSTS:-20}
+" || true
+  write_if_changed "$dir/mnt/vet/curl-image" "$_curl
+" || true
+  write_if_changed "$dir/mnt/vet/uid" "${DEVOPSY_UID:?}
+" || true
 }
 
 # wildcard_resolver: the public wildcard's resolver, auto resolved:

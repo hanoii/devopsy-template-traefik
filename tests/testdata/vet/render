@@ -1,0 +1,52 @@
+#!/bin/sh
+# Renders the site templates' compose files as the door gives them to the
+# vet (`docker compose config --format json`, every profile), for the vet's
+# tests (vet_test.go), into this directory: for each of whoami, drupal11
+# and registry, <name>.json with no host (the templates' fallback rule),
+# <name>-base.json with the environment's address under the base domain,
+# a resolver, entrypoints and basic auth, and <name>-domains.json with
+# custom domains too.
+#
+#   tests/testdata/vet/render <whoami checkout> <drupal11 checkout> <registry checkout>
+#
+# The hosts come from each template's env capability, as in a release;
+# the secrets are placeholders, and the checkout's path a release's.
+set -eu
+out=$(cd "$(dirname "$0")" && pwd)
+[ $# -eq 3 ] || {
+  echo "usage: $0 <whoami checkout> <drupal11 checkout> <registry checkout>" >&2
+  exit 2
+}
+
+# render NAME CHECKOUT VARIANT [VAR=value...]
+render() {
+  name=$1 checkout=$2 variant=$3
+  shift 3
+  (
+    cd "$checkout/.devopsy"
+    export COMPOSE_PROJECT_NAME=shop-prod DEVOPSY_UID=61000 DEVOPSY_TARGET=@vm1:prod \
+      DB_PASSWORD=placeholder DRUPAL_HASH_SALT=placeholder REGISTRY_HTTP_SECRET=placeholder
+    for v in "$@"; do export "${v?}"; done
+    eval "$(sh capabilities/env/compute)"
+    export SITE_HOST_RULE="${SITE_HOST_RULE:-}" SITE_BASIC_AUTH_USERS="${SITE_BASIC_AUTH_USERS:-}" SITE_MIDDLEWARES="${SITE_MIDDLEWARES:-}"
+    [ -n "$SITE_HOST_RULE" ] || unset SITE_HOST_RULE
+    # The checkout's path, which compose writes into binds and builds, as
+    # a server's release would have it.
+    docker compose --profile '*' config --format json | sed "s|$(cd .. && pwd -P)|/home/devopsy/shop/prod/current|g"
+  ) >"$out/$name$variant.json"
+}
+
+base='PROXY_BASE_DOMAIN=vm1.example.com'
+# A bcrypt hash's form, as the registry's deploy writes REGISTRY_PUSH_USERS.
+# shellcheck disable=SC2016 # its $ are the hash's
+push='REGISTRY_PUSH_USERS=push:$2y$05$abcdefghijklmnopqrstuu5VZb0FUSrrAj1o9yqUqc9yzRmoTgcXu'
+domains='PROXY_DOMAINS=shop.example.net www.shop.example.net'
+i=0
+for name in whoami drupal11 registry; do
+  i=$((i + 1))
+  eval "checkout=\${$i}"
+  render "$name" "$checkout" ''
+  render "$name" "$checkout" -base "$base" PROXY_CERTRESOLVER=le-dns01-cloudflare PROXY_ENTRYPOINTS=websecure,tunnel \
+    SITE_BASIC_AUTH=admin:secret "$push"
+  render "$name" "$checkout" -domains "$base" "$domains" "$push"
+done

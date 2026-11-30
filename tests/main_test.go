@@ -308,7 +308,36 @@ func (h host) shErr(dir string, env map[string]string, script string, args ...st
 
 // shErrOn runs script as the deploy user in dir on host h.
 func shErrOn(h, dir string, env map[string]string, script string, args ...string) (string, error) {
+	return docker(execArgs(h, dir, env, false, script, args...)...)
+}
+
+// run runs script as the deploy user in dir on h with stdin, and gives
+// its stdout and stderr apart and its exit status (-1 when docker itself
+// failed).
+func (h host) run(dir string, env map[string]string, stdin, script string, args ...string) (stdout, stderr string, code int) {
+	h.t.Helper()
+	cmd := exec.Command("docker", execArgs(h.name, dir, env, true, script, args...)...)
+	var out, errs strings.Builder
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(stdin), &out, &errs
+	err := cmd.Run()
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+	case errors.As(err, &exit):
+		code = exit.ExitCode()
+	default:
+		h.t.Fatalf("%s: %v", script, err)
+	}
+	return out.String(), errs.String(), code
+}
+
+// execArgs are docker's arguments to run script as the deploy user in
+// dir on host h, with env added, its stdin attached when interactive.
+func execArgs(h, dir string, env map[string]string, interactive bool, script string, args ...string) []string {
 	cmd := []string{"exec", "-u", "devopsy", "-w", dir}
+	if interactive {
+		cmd = append(cmd, "-i")
+	}
 	var keys []string
 	for k := range env {
 		keys = append(keys, k)
@@ -318,5 +347,5 @@ func shErrOn(h, dir string, env map[string]string, script string, args ...string
 		cmd = append(cmd, "-e", k+"="+env[k])
 	}
 	cmd = append(cmd, h, "sh", "-c", script, "sh")
-	return docker(append(cmd, args...)...)
+	return append(cmd, args...)
 }

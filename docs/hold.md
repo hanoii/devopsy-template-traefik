@@ -4,7 +4,7 @@ A project that names `hold@file` among its router's middlewares is held
 through its app's stops:
 
 ```yaml
-      - traefik.http.routers.myapp.middlewares=hold@file
+      - traefik.http.routers.myapp_web.middlewares=hold@file
 ```
 
 Its visitors wait instead of getting an error. When the site answers

@@ -29,8 +29,8 @@ its router:
 
 ```yaml
 labels:
-  - traefik.http.middlewares.myapp-hsts.headers.stsseconds=31536000
-  - traefik.http.routers.myapp.middlewares=hold@file,myapp-hsts
+  - traefik.http.middlewares.myapp_hsts.headers.stsseconds=31536000
+  - traefik.http.routers.myapp_web.middlewares=hold@file,myapp_hsts
 ```
 
 Once a browser has received the header, it goes straight to HTTPS for

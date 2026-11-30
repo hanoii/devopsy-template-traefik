@@ -11,7 +11,10 @@ image.
 
 A release first runs `check`, which refuses, before anything changes, the
 settings Traefik would accept silently: a resolver it lacks, or one
-that nothing answers. Then each release runs `deploy`, which prepares
+that nothing answers. On a server with project users, it also refuses a
+host without the tools of their labels' check, and warns of their
+containers whose labels that check does not take ([Project users'
+labels](vet.md)). Then each release runs `deploy`, which prepares
 `mnt/`, writes the public wildcard certificate, refreshes the trusted
 proxies' ranges and starts or updates every service.
 
