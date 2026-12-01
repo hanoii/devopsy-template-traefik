@@ -127,6 +127,8 @@ def rulehosts:
 
 # What a router, service or middleware is called in a message.
 def kindword: {routers: "router", services: "service", middlewares: "middleware"}[.];
+# A list of words as a sentence says it: a, b and c.
+def andlist: if length <= 2 then join(" and ") else (.[:-1] | join(", ")) + " and " + .[-1] end;
 
 # Lines and words of a text, empty ones dropped.
 def textlines: split("\n") | map(select(length > 0));
@@ -508,8 +510,14 @@ else
                elif ($joinable | length) > 1 then ", or one of the server's shared ones: " + ($joinable | map(shown) | join(", "))
                else "" end))]; [])
       elif $p.t == "old" then
-        (map({name, new}) | uniq) as $names
-        | error(svcmsg("the Traefik \($p.kind | kindword) \($p.name | shown) must be named \($P)<something>"); labels
+        # Every name the service must rename leads the message, each one's
+        # kinds when there is one alone (a router and service of one name).
+        . as $g
+        | (map({name, new}) | uniq) as $names
+        | (if ($names | length) == 1
+           then "the Traefik \([$g[] | .kind | kindword] | unique | join(" and ")) \($names[0].name | shown) must be named"
+           else "the Traefik names \($names | map(.name | shown) | andlist) must each be named" end) as $lead
+        | error(svcmsg("\($lead) \($P)<something>"); labels
             + ["names from a devopsy template older than this check: "
                + ([$names | to_entries[] | "\(.value.name | shown) is \(if .key == 0 then "now " else "" end)\(.value.new | shown)"]
                   | if length <= 1 then .[0] elif length == 2 then "\(.[0]), and \(.[1])" else (.[:-1] | join(", ")) + ", and " + .[-1] end)];

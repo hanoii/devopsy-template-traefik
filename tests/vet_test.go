@@ -134,9 +134,11 @@ func TestVetLabels(t *testing.T) {
 		svc+"the Traefik middleware shop-prod_ must be named shop-prod_<something>")
 	add("a bare name", rename(base(map[string]any{r + "middlewares": "hold@file,shop-prod-auth", m + "basicauth.users": nil,
 		"traefik.http.middlewares.shop-prod-auth.basicauth.users": ""}), "web", "shop-prod_web", "shop-prod"),
-		svc+"the Traefik middleware shop-prod-auth must be named shop-prod_<something>")
+		svc+"the Traefik names shop-prod-auth and shop-prod must each be named shop-prod_<something>")
 	add("an older name's reference", base(map[string]any{r + "middlewares": "hold@file,shop-prod-hsts"}),
 		svc+"the Traefik middleware shop-prod-hsts must be named shop-prod_<something>")
+	add("an older name of a router and its service", rename(base(map[string]any{s + "loadbalancer.server.port": nil, "traefik.http.services.shop-prod-web.loadbalancer.server.port": "80"}), "web", "shop-prod_web", "shop-prod-web"),
+		svc+"the Traefik router and service shop-prod-web must be named shop-prod_<something>")
 	add("another project's service", base(map[string]any{r + "service": "blog-prod_web"}), svc+"the service blog-prod_web is not this project's")
 	add("another provider's service", base(map[string]any{r + "service": "shop-prod_web@file"}), svc+"the service shop-prod_web@file is not this project's")
 	add("another project's middleware", base(map[string]any{r + "middlewares": "hold@file,blog-prod_auth"}), svc+"the middleware blog-prod_auth is not this project's")
