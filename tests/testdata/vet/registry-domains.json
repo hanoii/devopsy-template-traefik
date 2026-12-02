@@ -118,6 +118,7 @@
         "traefik.http.routers.shop-prod_pull.rule": "(Host(`shop.example.net`) || Host(`www.shop.example.net`) || Host(`shop-prod.vm1.example.com`)) \u0026\u0026 (Method(`GET`) || Method(`HEAD`))",
         "traefik.http.routers.shop-prod_pull.service": "shop-prod_registry",
         "traefik.http.routers.shop-prod_registry.middlewares": "hold@file,shop-prod_push",
+        "traefik.http.routers.shop-prod_registry.respondingtimeouts.readtimeout": "600s",
         "traefik.http.routers.shop-prod_registry.rule": "Host(`shop.example.net`) || Host(`www.shop.example.net`) || Host(`shop-prod.vm1.example.com`)",
         "traefik.http.routers.shop-prod_registry.service": "shop-prod_registry",
         "traefik.http.services.shop-prod_registry.loadbalancer.server.port": "5000"
