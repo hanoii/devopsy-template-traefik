@@ -45,6 +45,7 @@ type labelCase struct {
 	base     string
 	joinable string
 	id       string
+	readCap  int // seconds, 600 when 0
 	want     []string
 }
 
@@ -118,6 +119,9 @@ func TestVetLabels(t *testing.T) {
 	add("the shared network", base(map[string]any{"traefik.docker.network": "traefik"}))
 	add("names by their provider", base(map[string]any{r + "middlewares": "hold@file,shop-prod_auth@docker", r + "service": "shop-prod_web@docker"}))
 	add("a priority, TLS, a scheme", base(map[string]any{r + "priority": "10", r + "tls": "true", s + "loadbalancer.server.scheme": "h2c"}))
+	add("a read timeout at the cap", base(map[string]any{r + "respondingtimeouts.readtimeout": "10m"}))
+	add("a read timeout within a cap raised", base(map[string]any{r + "respondingtimeouts.readtimeout": "1h"}))
+	cases[len(cases)-1].readCap = 3600
 	add("two users", base(map[string]any{m + "basicauth.users": "admin:$$apr1$$x$$y,ops.1:$$2y$$05$$z"}))
 	add("HSTS", base(map[string]any{"traefik.http.middlewares.shop-prod_hsts.headers.stsseconds": "31536000"}))
 	add("labels of no prefix of the vet's", base(map[string]any{"com.example.note": "any text at all, Host(`x`)"}))
@@ -196,6 +200,17 @@ func TestVetLabels(t *testing.T) {
 	add("no resolver", base(map[string]any{r + "tls.certresolver": ""}), svc+r+"tls.certresolver must name a certificate resolver")
 	add("TLS off", base(map[string]any{r + "tls": "false"}), svc+r+"tls may only be true")
 	add("a priority", base(map[string]any{r + "priority": "-1"}), svc+r+"priority must be a number")
+	// A read timeout: a duration of seconds, minutes or hours, never 0 (no
+	// limit), at most the server's cap (PROXY_VET_READ_TIMEOUT).
+	for _, d := range []string{"0s", "600", "06s", "1.5m", "10ms", "1d", "s", "", "1234567890s"} {
+		add("read timeout "+d, base(map[string]any{r + "respondingtimeouts.readtimeout": d}),
+			svc+r+"respondingtimeouts.readtimeout must be a duration above 0, as 600s, 10m or 1h")
+	}
+	add("a read timeout over the cap", base(map[string]any{r + "respondingtimeouts.readtimeout": "601s"}),
+		svc+r+"respondingtimeouts.readtimeout asks for 601s, and this server allows a router's read timeout of 600s at most")
+	add("a read timeout over a cap lowered", base(map[string]any{r + "respondingtimeouts.readtimeout": "2m"}),
+		svc+r+"respondingtimeouts.readtimeout asks for 2m, and this server allows a router's read timeout of 60s at most")
+	cases[len(cases)-1].readCap = 60
 	add("a port", base(map[string]any{s + "loadbalancer.server.port": "http"}), svc+s+"loadbalancer.server.port must be a number")
 	add("a scheme", base(map[string]any{s + "loadbalancer.server.scheme": "ftp"}), svc+s+"loadbalancer.server.scheme must be http, https or h2c")
 	add("HSTS's seconds", base(map[string]any{"traefik.http.middlewares.shop-prod_hsts.headers.stsseconds": "1y"}),
@@ -216,7 +231,7 @@ func TestVetLabels(t *testing.T) {
 		m + "basicauth.usersfile", "traefik.http.middlewares.shop-prod_x.forwardauth.address", "traefik.http.middlewares.shop-prod_x.errors.service",
 		"traefik.http.middlewares.shop-prod_x.plugin.hold.api", "traefik.http.middlewares.shop-prod_x.headers.customrequestheaders.x",
 		"traefik.tls.stores.default.defaultcertificate.certfile", "traefik.http.routers.shop-prod_web", "traefik.docker.lbswarm", "traefik.http.serverstransports.shop-prod_x.insecureskipverify",
-		r + "tls.options",
+		r + "tls.options", r + "respondingtimeouts.writetimeout",
 	} {
 		add("key "+key, base(map[string]any{key: "x"}), notTaken(key))
 	}
@@ -254,7 +269,7 @@ func TestVetLabels(t *testing.T) {
 	// for the admin's.
 	var steps []vetCase
 	for _, c := range cases {
-		steps = append(steps, vetCase{name: c.name, file: c.file, steps: []vetStep{{base: &c.base, joinable: c.joinable, id: &c.id}}})
+		steps = append(steps, vetCase{name: c.name, file: c.file, steps: []vetStep{{base: &c.base, joinable: c.joinable, id: &c.id, readCap: c.readCap}}})
 	}
 	got := runVetCases(t, h, steps)
 	for i, c := range cases {
@@ -297,7 +312,8 @@ func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) 
 // the entrypoints and resolvers a project may name are the ones
 // compose.yaml defines for sites, tunnel alone on a server whose sites are
 // all tunneled (PROXY_TUNNEL_ONLY), the curl image compose.yaml's, the
-// environment's uid, the base domain and the cap.
+// environment's uid, the base domain, the cap on custom domains and the
+// one on a router's read timeout, in seconds.
 func TestVetSettings(t *testing.T) {
 	h, dir := project(t, "vetsettings", nil)
 	compose, err := os.ReadFile(filepath.Join(repoRoot, ".devopsy", "compose.yaml"))
@@ -321,17 +337,17 @@ func TestVetSettings(t *testing.T) {
 	}
 	uid := h.sh(dir, nil, `devopsy t 'echo "$DEVOPSY_UID"'`)
 	for _, c := range []struct {
-		env             map[string]string
-		base, hcap, eps string
+		env                   map[string]string
+		base, hcap, rcap, eps string
 	}{
-		{nil, "\n", "20\n", defined("ENTRYPOINTS")},
-		{map[string]string{"PROXY_BASE_DOMAIN": "vm1.example.com", "PROXY_VET_HOSTS": "7"}, "vm1.example.com\n", "7\n", defined("ENTRYPOINTS")},
-		{map[string]string{"PROXY_TUNNEL_ONLY": "true", "PROXY_BASE_DOMAIN": "vm1.example.com"}, "vm1.example.com\n", "20\n", "tunnel\n"},
+		{nil, "\n", "20\n", "600\n", defined("ENTRYPOINTS")},
+		{map[string]string{"PROXY_BASE_DOMAIN": "vm1.example.com", "PROXY_VET_HOSTS": "7", "PROXY_VET_READ_TIMEOUT": "15m"}, "vm1.example.com\n", "7\n", "900\n", defined("ENTRYPOINTS")},
+		{map[string]string{"PROXY_TUNNEL_ONLY": "true", "PROXY_BASE_DOMAIN": "vm1.example.com", "PROXY_VET_READ_TIMEOUT": "2h"}, "vm1.example.com\n", "20\n", "7200\n", "tunnel\n"},
 	} {
 		h.sh(dir, c.env, `devopsy t vet_settings`)
 		for file, want := range map[string]string{
 			"entrypoints": c.eps, "resolvers": defined("CERTIFICATESRESOLVERS"), "curl-image": curl[1] + "\n",
-			"uid": uid, "base-domain": c.base, "hosts-cap": c.hcap,
+			"uid": uid, "base-domain": c.base, "hosts-cap": c.hcap, "read-timeout-cap": c.rcap,
 		} {
 			if got := h.sh(dir, nil, "cat .devopsy/mnt/vet/"+file); got != want {
 				t.Errorf("%v: mnt/vet/%s: %q, want %q", c.env, file, got, want)
@@ -495,6 +511,7 @@ type vetStep struct {
 	id, base *string
 	joinable string
 	cap      int
+	readCap  int // mnt/vet/read-timeout-cap, in seconds: 600 when 0
 	file     map[string]any
 	users    []string // vetUsers when nil
 	// dns: a host's TXT values at _devopsy.<host>, joined by commas, or
@@ -634,6 +651,7 @@ while [ -e "$c/$k/env" ]; do
   . "$s/env"
   printf '%s\n' "$base" >"$p/mnt/vet/base-domain"
   echo "$cap" >"$p/mnt/vet/hosts-cap"
+  echo "$readcap" >"$p/mnt/vet/read-timeout-cap"
   cp "$s/users" "$c/users"
   pids=
   while read -r q n; do
@@ -708,7 +726,7 @@ func runVetCases(t *testing.T, h host, cases []vetCase) []string {
 		put(d+"counters", []byte(c.counters))
 		for k, s := range c.steps {
 			n := fmt.Sprintf("%s%d/", d, k+1)
-			project, id, base, joinable, hcap := "shop", shopID, "vm1.example.com", "traefik", 20
+			project, id, base, joinable, hcap, rcap := "shop", shopID, "vm1.example.com", "traefik", 20, 600
 			if s.project != "" {
 				project, id = s.project, map[string]string{"blog": blogID, "news": newsID}[s.project]
 			}
@@ -724,7 +742,10 @@ func runVetCases(t *testing.T, h host, cases []vetCase) []string {
 			if s.cap != 0 {
 				hcap = s.cap
 			}
-			put(n+"env", []byte(fmt.Sprintf("project=%s id=%s base=%s joinable=%s cap=%d\n", shQuote(project), shQuote(id), shQuote(base), shQuote(joinable), hcap)))
+			if s.readCap != 0 {
+				rcap = s.readCap
+			}
+			put(n+"env", []byte(fmt.Sprintf("project=%s id=%s base=%s joinable=%s cap=%d readcap=%d\n", shQuote(project), shQuote(id), shQuote(base), shQuote(joinable), hcap, rcap)))
 			if s.file != nil {
 				put(n+"file.json", jsonOf(s.file))
 			}

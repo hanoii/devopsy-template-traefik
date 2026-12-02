@@ -23,6 +23,23 @@ proxies' ranges and starts or updates every service.
 `tunnel` network can come back on another subnet, only those two read it, and
 until one runs the connectors get a 403.
 
+## Slow uploads
+
+Traefik gives a request `PROXY_READ_TIMEOUT` to arrive, its body included
+(60s unless set), on `websecure` and `tunnel`, and cuts a slower one. A
+site whose uploads take longer, like a registry's image layers, raises its
+own router's read timeout rather than the server's:
+
+```yaml
+    labels:
+      - traefik.http.routers.shop-prod_web.respondingtimeouts.readtimeout=600s
+```
+
+It counts from when the request is routed and covers its body only, so
+slow headers still get `PROXY_READ_TIMEOUT`; `0` lifts the limit for that
+router. A project user's router may ask for `PROXY_VET_READ_TIMEOUT` at
+most ([Project users' labels](vet.md)).
+
 ## Upgrades
 
 Upgrading is a release from a newer checkout, and `devopsy @vm1-traefik
@@ -37,7 +54,7 @@ Rolling Traefik back to a release without `attach` leaves it off the
 projects' own networks, so the sites on them answer 504 until Traefik is
 released forward again. Release Traefik before moving a project to its own network.
 
-The Traefik image tracks its minor version (`traefik:v3.7`), and every
+The Traefik image tracks its minor version (`traefik:v3.8`), and every
 release pulls it again, so patches arrive with your next release. A new
 minor brings [migration notes](https://doc.traefik.io/traefik/migrate/v3/)
 and a new Yaegi for the plugins. To move to it, edit the tag in

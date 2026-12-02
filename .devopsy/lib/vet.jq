@@ -140,11 +140,18 @@ def isid: type == "string" and length == 16 and all(explode[]; isdigit or (. >= 
 # numbers hold no more than 15 or so digits exactly.
 def isnumber: digits and length <= 18 and ((startswith("0") | not) or . == "0");
 def gt($a; $b): ($a | length) > ($b | length) or (($a | length) == ($b | length) and $a > $b);
+# A duration as a router's read timeout takes it, <n>s, <n>m or <n>h, n
+# above 0 with no leading zero and nine digits at most, in seconds; null
+# for any other form (lib/common.sh's duration_seconds).
+def seconds: ({s: 1, m: 60, h: 3600}[.[-1:]]) as $unit | .[:-1] as $n
+  | if $unit != null and ($n | digits) and ($n | length) <= 9 and ($n | startswith("0") | not)
+    then ($n | tonumber) * $unit else null end;
 
 # Labels' problems: each an object with its type (t), its service (svc)
 # and what its message needs, in the file's order of services and labels,
 # a custom domain one too (t custom). $s: the compose name (N), the
-# server's settings (base, eps, resolvers, joinable), and shape, true to
+# server's settings (base, eps, resolvers, joinable, readcap: the longest
+# read timeout a router may ask for, in seconds), and shape, true to
 # judge the shapes alone, settings apart: the check of another project's
 # running containers, which a changed setting must not fail. Shape reads
 # labels as Docker has them, never doubling $.
@@ -219,6 +226,12 @@ def labelproblems($file; $s):
                  else $items[] | select(. as $e | any($eps[]; . == $e) | not) | $at + {t: "ep", ep: .}
                  end
              elif $rest == ["priority"] then (if ($v | digits) then empty else form("number") end)
+             elif $rest == ["respondingtimeouts", "readtimeout"] then
+               ($v | seconds) as $n
+               | if $n == null then form("duration")
+                 elif $shape or $n <= $s.readcap then empty
+                 else $at + {t: "readtimeout", value: $v, cap: $s.readcap}
+                 end
              elif $rest == ["tls"] then (if $v == "true" then empty else form("true") end)
              elif $rest == ["tls", "certresolver"] then
                (if $v == "" then form("resolver") elif $shape or any($resolvers[]; . == $v) then empty else $at + {t: "resolver", resolver: $v} end)
@@ -390,6 +403,7 @@ def plural($n; $word): "\($n) \($word)\(if $n == 1 then "" else "s" end)";
 | ($a.project // "") as $project
 | ($a.resolver // "") as $resolver
 | (($a.cap // "20") | tonumber) as $capn
+| (($a.readcap // "600") | tonumber) as $readcap
 | ($a.dnswait // "20") as $dnswait
 | ($a.lockwait // "10") as $lockwait
 | (($a.dnsrounds // "0") | tonumber) as $dnsrounds
@@ -547,7 +561,8 @@ else
       elif $p.t == "form" then
         ({number: "must be a number", true: "may only be true", scheme: "must be http, https or h2c",
           resolver: "must name a certificate resolver", entrypoints: "must be entrypoints joined by commas, with none empty",
-          middlewares: "must be middlewares joined by commas, with none empty"}[$p.what]) as $must
+          middlewares: "must be middlewares joined by commas, with none empty",
+          duration: "must be a duration above 0, as 600s, 10m or 1h"}[$p.what]) as $must
         | error(svcmsg("\($p.key | shown) \($must)"); ["value: " + ($p.value | shown)]; []; [])
       elif $p.t == "auth" then
         error(svcmsg("\($p.key | shown) is not a list of <user>:<hash>, joined by commas");
@@ -565,6 +580,9 @@ else
           [fix("use \($N).\($base), or a domain of the project's own (PROXY_DOMAINS in a devopsy template)")]; [])
       elif $p.t == "ep" then
         error(svcmsg("this server has no entrypoint \($p.ep | shown) for a project"); labels; [fix(if ($eps | length) == 1 then "use \($eps[0])" else "use one or more of: " + ($eps | join(", ")) end)]; [])
+      elif $p.t == "readtimeout" then
+        error(svcmsg("\($p.key | shown) asks for \($p.value | shown), and this server allows a router's read timeout of \($p.cap)s at most");
+          []; [fix("use \($p.cap)s or less")]; [])
       elif $p.t == "resolver" then
         error(svcmsg("this server has no certificate resolver named \($p.resolver | shown)"); labels; [fix("use one of: " + ($resolvers | join(", ")))]; [])
       elif $p.t == "noport" then
@@ -618,7 +636,7 @@ else
       "--fix", "leave name: and COMPOSE_PROJECT_NAME unset in the compose file, so devopsy gives the environment's"] | @sh),
     "problems 1"
   else
-    [labelproblems($file; {N: $N, base: $base, eps: $eps, resolvers: $resolvers, joinable: $joinable, shape: false})] as $all
+    [labelproblems($file; {N: $N, base: $base, eps: $eps, resolvers: $resolvers, joinable: $joinable, readcap: $readcap, shape: false})] as $all
     | ([$all[] | select(.t != "custom")] | grouped | map(message)) as $labelmsgs
     | [$all[] | select(.t == "custom")] as $custom
     | ([$custom[].host] | uniq) as $H

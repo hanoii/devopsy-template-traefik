@@ -108,7 +108,7 @@ devopsy-template-traefik is the Traefik reverse proxy for a devopsy server, run 
 - A tool whose image only works as root is the one exception to the non-root UID, said here with why.
 - A new service gets all four.
 - An image built here has no setuid binaries or file capabilities it does not need.
-- Images float on the series upstream patches (for example `traefik:v3.7`), never `latest` or a major tag; a minor is bumped by hand, in a commit, after reading every migration note in between (`https://doc.traefik.io/traefik/migrate/v3/`): a minor brings migration notes and a new Yaegi for the plugins.
+- Images float on the series upstream patches (for example `traefik:v3.8`), never `latest` or a major tag; a minor is bumped by hand, in a commit, after reading every migration note in between (`https://doc.traefik.io/traefik/migrate/v3/`): a minor brings migration notes and a new Yaegi for the plugins.
 - What publishes no minor tag is pinned exactly (for example acme-dns, jq, curl).
 - socket-proxy floats on `:1`, the one major tag allowed: upstream keeps it free of breaking changes to the deployment, and it holds no data.
 - A pinned name changes with a bump, so a rollback across one goes back exactly, while a floating name goes forward on a rollback (devopsy-cli's docs, "Choosing tags").

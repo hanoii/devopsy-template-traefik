@@ -112,11 +112,11 @@ services:
     networks:
       - netproxy
 
-  # Floats on v3.7: every release pulls its patches. Minors (v3.8) bring
+  # Floats on v3.8: every release pulls its patches. Minors (v3.9) bring
   # migration notes and a new Yaegi for the plugins: bump them by hand.
   traefik:
     restart: unless-stopped
-    image: traefik:v3.7
+    image: traefik:v3.8
     # Behind an HTTP proxy, Docker hands Traefik the operator's proxy
     # settings, which Go follows for every request it makes: what Traefik
     # reaches directly (PROXY_NO_PROXY, mnt/traefik.env, from no_proxy_list
