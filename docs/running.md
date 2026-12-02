@@ -37,7 +37,7 @@ Rolling Traefik back to a release without `attach` leaves it off the
 projects' own networks, so the sites on them answer 504 until Traefik is
 released forward again. Release Traefik before moving a project to its own network.
 
-The Traefik image tracks its minor version (`traefik:v3.7`), and every
+The Traefik image tracks its minor version (`traefik:v3.8`), and every
 release pulls it again, so patches arrive with your next release. A new
 minor brings [migration notes](https://doc.traefik.io/traefik/migrate/v3/)
 and a new Yaegi for the plugins. To move to it, edit the tag in
