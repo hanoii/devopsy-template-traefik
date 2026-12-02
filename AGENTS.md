@@ -131,7 +131,7 @@ cd .devopsy && docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:stable
 Plugins: `go test` in each plugin's directory, then the same tests under Traefik's interpreter, from `.devopsy/plugins-local`:
 
 ```sh
-go install github.com/traefik/yaegi/cmd/yaegi@v0.16.1   # Traefik's version
+go install github.com/traefik/yaegi/cmd/yaegi@v0.16.3   # Traefik's version
 GOPATH=$PWD GO111MODULE=off yaegi test github.com/hanoii/devopsy-traefik/proxies
 GOPATH=$PWD GO111MODULE=off yaegi test github.com/hanoii/devopsy-traefik/hold
 ```

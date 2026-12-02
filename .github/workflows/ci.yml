@@ -20,7 +20,7 @@ jobs:
           cache: false
       - name: plugins
         run: |
-          go install github.com/traefik/yaegi/cmd/yaegi@v0.16.1
+          go install github.com/traefik/yaegi/cmd/yaegi@v0.16.3
           cd .devopsy/plugins-local
           for p in proxies hold; do
             (cd src/github.com/hanoii/devopsy-traefik/$p && go vet ./... && go test -race -count=1 ./...)
