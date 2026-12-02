@@ -162,6 +162,7 @@ base=$(setting base-domain)
 entrypoints=$(setting entrypoints)
 resolvers=$(setting resolvers)
 cap=$(setting hosts-cap)
+readcap=$(setting read-timeout-cap)
 
 # The project's id, empty for none, its form vet.jq's to judge.
 id=${DEVOPSY_DOOR_PROJECT_ID:-}
@@ -199,7 +200,7 @@ judge() {
       --slurpfile containers2 "$t/containers2" --arg havecontainers2 "$havec2"
   fi
   jq -r -f "$lib/vet.jq" --arg phase "$phase" --arg base "$base" --arg entrypoints "$entrypoints" --arg resolvers "$resolvers" \
-    --arg joinable "${DEVOPSY_DOOR_JOINABLE:-}" --arg id "$id" --arg project "${DEVOPSY_DOOR_PROJECT:-}" --arg cap "$cap" \
+    --arg joinable "${DEVOPSY_DOOR_JOINABLE:-}" --arg id "$id" --arg project "${DEVOPSY_DOOR_PROJECT:-}" --arg cap "$cap" --arg readcap "$readcap" \
     --arg resolver "$doh_resolver" --arg dnswait "$dnswait" --arg lockwait "$lockwait" --arg dnsrounds "$rounds" --arg checkname "$checkname" \
     --arg rerun "${DEVOPSY_DOOR_RERUN:-}" \
     "$@" <"$t/file" 2>"$t/jqerr"

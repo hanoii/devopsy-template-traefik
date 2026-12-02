@@ -13,6 +13,7 @@
 - Read a label key as Traefik's when it starts with `traefik.` once ASCII is lowercased and U+212A, U+0130 and U+017F are `k`, `i` and `s` (`traefikkey`), refuse such a key holding a control character or a byte that is not ASCII, and ignore every other key, a container's included: Go folds those three into ASCII letters (the door's `strings.ToLower`, Traefik's `strings.EqualFold`), which jq's `ascii_downcase` does not, and a key of no such prefix is no label Traefik reads.
 - Undouble `$$` before matching: the vet reads the file as compose's `config` wrote it.
 - Take a host under the base domain only as the environment's address, `<compose name>.<base domain>`, and any other host only as a custom domain of the project's (below).
+- Take a router's read timeout (`respondingtimeouts.readtimeout`) as `<n>s`, `<n>m` or `<n>h` above 0, at most `mnt/vet/read-timeout-cap`, the seconds `vet_settings` writes from `PROXY_VET_READ_TIMEOUT`: `0` lifts the limit, and a router with none lets a slow client hold a connection for good.
 - Keep the site templates' labels passing (`TestVetLabels`, on their rendered files): narrowing what the vet takes refuses a project's next start, so it is a breaking change of Traefik's, released only once every project user has released past it.
 
 ## Custom domains

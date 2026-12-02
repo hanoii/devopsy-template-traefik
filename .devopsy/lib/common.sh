@@ -54,6 +54,20 @@ usable_resolver() {
         die "$1 is le-dns01-cloudflare: set PROXY_CLOUDFLARE_DNS_API_TOKEN (devopsy setup)" ;;
   esac
 }
+# duration_seconds DURATION: <n>s, <n>m or <n>h in seconds, n above 0 with
+# no leading zero, nine digits at most; fails on any other form. The form
+# the vet takes for a router's read timeout, PROXY_VET_READ_TIMEOUT's too.
+duration_seconds() {
+  _n=${1%[smh]}
+  case $_n in '' | 0* | *[!0-9]*) return 1 ;; esac
+  [ ${#_n} -le 9 ] || return 1
+  case $1 in
+    *s) echo "$_n" ;;
+    *m) echo $((_n * 60)) ;;
+    *h) echo $((_n * 3600)) ;;
+    *) return 1 ;;
+  esac
+}
 check_settings() {
   # shellcheck disable=SC2086 # the lists, a word each
   case " $resolvers " in
@@ -86,6 +100,8 @@ check_settings() {
   case ${PROXY_VET_HOSTS:-20} in
     '' | *[!0-9]* | 0*) die "PROXY_VET_HOSTS must be a number above 0: $PROXY_VET_HOSTS" ;;
   esac
+  duration_seconds "${PROXY_VET_READ_TIMEOUT:-600s}" >/dev/null ||
+    die "PROXY_VET_READ_TIMEOUT must be a duration above 0, as 600s, 10m or 1h: $PROXY_VET_READ_TIMEOUT"
 }
 
 # check_vet_tools: on a server with project users (the door's group,
@@ -120,7 +136,9 @@ warn_unvetted() {
 # value a line: the base domain (empty: none), the entrypoints (tunnel
 # alone on a server whose sites are all tunneled, PROXY_TUNNEL_ONLY, so no
 # project user's router opens web or websecure there) and the resolvers,
-# the most custom domains a project may hold (PROXY_VET_HOSTS), the curl
+# the most custom domains a project may hold (PROXY_VET_HOSTS), the longest
+# read timeout a project's router may ask for, in seconds
+# (PROXY_VET_READ_TIMEOUT), the curl
 # image and the environment's uid, for the containers it runs. Written by
 # deploy, as static_env writes mnt/traefik.env: the vet runs on a project
 # user's start, when .env may hold a change not yet deployed.
@@ -138,6 +156,8 @@ vet_settings() {
   write_if_changed "$dir/mnt/vet/resolvers" "$(printf '%s\n' $resolvers)
 " || true
   write_if_changed "$dir/mnt/vet/hosts-cap" "${PROXY_VET_HOSTS:-20}
+" || true
+  write_if_changed "$dir/mnt/vet/read-timeout-cap" "$(duration_seconds "${PROXY_VET_READ_TIMEOUT:-600s}")
 " || true
   write_if_changed "$dir/mnt/vet/curl-image" "$_curl
 " || true

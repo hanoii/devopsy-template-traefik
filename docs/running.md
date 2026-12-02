@@ -23,6 +23,23 @@ proxies' ranges and starts or updates every service.
 `tunnel` network can come back on another subnet, only those two read it, and
 until one runs the connectors get a 403.
 
+## Slow uploads
+
+Traefik gives a request `PROXY_READ_TIMEOUT` to arrive, its body included
+(60s unless set), on `websecure` and `tunnel`, and cuts a slower one. A
+site whose uploads take longer, like a registry's image layers, raises its
+own router's read timeout rather than the server's:
+
+```yaml
+    labels:
+      - traefik.http.routers.shop-prod_web.respondingtimeouts.readtimeout=600s
+```
+
+It counts from when the request is routed and covers its body only, so
+slow headers still get `PROXY_READ_TIMEOUT`; `0` lifts the limit for that
+router. A project user's router may ask for `PROXY_VET_READ_TIMEOUT` at
+most ([Project users' labels](vet.md)).
+
 ## Upgrades
 
 Upgrading is a release from a newer checkout, and `devopsy @vm1-traefik

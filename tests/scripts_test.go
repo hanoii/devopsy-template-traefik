@@ -41,6 +41,10 @@ func TestCheckSettings(t *testing.T) {
 		{map[string]string{"PROXY_VET_HOSTS": ""}, ""},
 		{map[string]string{"PROXY_VET_HOSTS": "0"}, "PROXY_VET_HOSTS must be a number"},
 		{map[string]string{"PROXY_VET_HOSTS": "twenty"}, "PROXY_VET_HOSTS must be a number"},
+		{map[string]string{"PROXY_VET_READ_TIMEOUT": "15m"}, ""},
+		{map[string]string{"PROXY_VET_READ_TIMEOUT": ""}, ""},
+		{map[string]string{"PROXY_VET_READ_TIMEOUT": "0s"}, "PROXY_VET_READ_TIMEOUT must be a duration"},
+		{map[string]string{"PROXY_VET_READ_TIMEOUT": "600"}, "PROXY_VET_READ_TIMEOUT must be a duration"},
 	} {
 		out, err := h.shErr(dir, c.env, "devopsy check")
 		switch {

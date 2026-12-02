@@ -94,7 +94,10 @@ For the environment `prod` of a project `shop`, its compose name
 - A router's `entrypoints`, among `web`, `websecure` and `tunnel`, or
   `tunnel` alone on a server whose sites are all tunneled
   (`PROXY_TUNNEL_ONLY=true`); its
-  `priority`, a number; `tls=true`; `tls.certresolver`, among
+  `priority`, a number; its `respondingtimeouts.readtimeout`, a
+  duration `<n>s`, `<n>m` or `<n>h` above 0, at most the server's
+  `PROXY_VET_READ_TIMEOUT` (600s unless set, [Slow
+  uploads](running.md#slow-uploads)); `tls=true`; `tls.certresolver`, among
   `le-http01`, `le-dns01-selfhosted` and `le-dns01-cloudflare`; its
   `service`, the project's own; its `middlewares`, the project's own and
   `hold@file` ([Stopped sites](hold.md)). A project's own name may end
