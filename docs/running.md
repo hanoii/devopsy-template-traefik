@@ -86,13 +86,21 @@ addresses of its own outside those ranges (its own `ipam`) needs them in
 
 ## Dashboard
 
-The dashboard is published on `127.0.0.1:8080`. From a laptop:
+The dashboard is published on the server's `127.0.0.1:8080`. From the
+operator's machine:
+
+```sh
+devopsy @vm1-traefik --forward 8080:traefik:8080
+```
+
+Then open <http://localhost:8080>; Ctrl-C ends it. It needs no SSH
+tunnel, so it works with a key that allows none. An older devopsy, on
+the operator's machine or the server, has no `--forward`: tunnel with
+SSH instead.
 
 ```sh
 ssh -L 8080:127.0.0.1:8080 your-server
 ```
-
-Then open <http://localhost:8080>.
 
 The API and the dashboard answer only Traefik itself and the host, never
 projects' containers, although port 8080 listens on every network Traefik
