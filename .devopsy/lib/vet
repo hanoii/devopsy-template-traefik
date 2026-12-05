@@ -1,8 +1,8 @@
 #!/bin/sh
 # shellcheck disable=SC2329 # functions vet.jq's output calls, by eval
 # The check of a project user's traefik.* labels, for devopsy's door: the
-# server's admin names this file under `door: vets:` with the prefix
-# traefik. (docs/vet.md), and the door runs it on the project's compose
+# server's admin names this file under `door: vets:` with the label
+# traefik.* (docs/vet.md), and the door runs it on the project's compose
 # file, as JSON on stdin, before a start and before a release goes live.
 #
 # lib/vet.jq judges the file against the server's settings in mnt/vet/,

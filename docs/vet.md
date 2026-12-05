@@ -47,7 +47,7 @@ the script in Traefik's current release, under the server's release root
 ```yaml
 door:
   vets:
-    - prefix: traefik.
+    - label: traefik.*
       command: /home/devopsy/traefik/prod/current/.devopsy/lib/vet
 ```
 
