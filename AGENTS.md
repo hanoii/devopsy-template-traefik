@@ -27,7 +27,7 @@ devopsy-template-traefik is the Traefik reverse proxy for a devopsy server, run 
 
 - Every change carries its test, a fix's failing without it, a feature's checking what it promises, and a behavior a change touches with no test gets one then: a test is what keeps a fix fixed.
 - A fix's test is run against the code before the fix, and the summary says it failed there.
-- While building, a session runs the checks its change reaches (the repository's Checks say how), leaves the whole suites to CI, watched in the background (`gh run watch --exit-status`) while the work goes on, and fixes on the branch what CI finds: whole suites from several sessions at once on one machine slow each other past their timeouts.
+- While building, a session runs the checks its change reaches (the repository's Checks say how), leaves the whole suites to CI, watched in the background (`gh run watch --exit-status`) while the work goes on, and fixes on the branch what CI finds, and with nothing left but CI says so and ends its turn, its watch waking it: whole suites from several sessions at once on one machine slow each other past their timeouts.
 - Unit tests first; an end-to-end test only for what needs a real system (for example Docker, sshd, the network, a terminal or timing).
 - One test per behavior: extend the test that covers it before adding another, and never test one thing at both levels.
 - A test checks a behavior by what it does or returns (for example an exit code, a file, a call logged, a parsed result), and words only where the words are what it checks: a check that words are absent passes whatever is said once they change.
