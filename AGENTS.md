@@ -10,11 +10,11 @@ devopsy-template-traefik is the Traefik reverse proxy for a devopsy server, run 
 - A commit made with an AI agent ends with one line naming it, `Assisted-by: <agent>:<model> [<effort>]` (for example `Assisted-by: claude-code:claude-opus-5-5 high`), never a session link (for example `Claude-Session`) or `Co-Authored-By`, even when a tool asks for one: GitHub shows a co-author as a person.
 - Any word with an `@` in a commit message or a doc goes in backticks (for example `@prod`, `deploy@host`): GitHub links a bare `@name` to that user.
 - Commit each change once it is finished and checked, without waiting to be asked: work left uncommitted is lost with its worktree or its session, or mixed into the next change.
-- Push and tag only when asked: a push publishes, a tag releases.
+- A task's branch is pushed with each part checked and committed, so CI checks it while the work goes on; `main` is pushed and a tag made only when asked: a push of `main` publishes, a tag releases.
 - A change of one commit (for example a quick fix) goes straight onto `main`, in the main checkout.
 - Any larger task gets one branch, `<type>/<slug>`, its type what it brings to `main` whatever its commits' types (for example `feat/snapshots`, `docs/readme`).
 - All of a task's work goes on its branch, reviews' failing tests and their fixes included; never a branch off a task's branch.
-- A finished branch is rebased onto `main`, merged with `--no-ff` and deleted.
+- A finished branch is rebased onto `main`, merged with `--no-ff` once CI passed on its last push, and deleted, on the remote too: `main` stays releasable.
 - A partial merge, only when asked, is rebased and merged the same way and keeps the branch and its worktree, rebased at once onto the merge for the rest of the task.
 - A merge takes git's default message, the agent writing none, `Assisted-by` included (`git merge --no-ff --no-edit <branch>`): a conventional subject would repeat its branch's commits in the release notes.
 - A branch is worked in a worktree of its own, `.worktrees/<slug>` (`git worktree add .worktrees/<slug> -b <type>/<slug>`), removed once merged: inside the repository, a worktree is within the directories the agent may use.
@@ -27,6 +27,7 @@ devopsy-template-traefik is the Traefik reverse proxy for a devopsy server, run 
 
 - Every change carries its test, a fix's failing without it, a feature's checking what it promises, and a behavior a change touches with no test gets one then: a test is what keeps a fix fixed.
 - A fix's test is run against the code before the fix, and the summary says it failed there.
+- While building, a session runs the checks its change reaches (the repository's Checks say how), leaves the whole suites to CI, watched in the background (`gh run watch --exit-status`) while the work goes on, and fixes on the branch what CI finds: whole suites from several sessions at once on one machine slow each other past their timeouts.
 - Unit tests first; an end-to-end test only for what needs a real system (for example Docker, sshd, the network, a terminal or timing).
 - One test per behavior: extend the test that covers it before adding another, and never test one thing at both levels.
 - A test checks a behavior by what it does or returns (for example an exit code, a file, a call logged, a parsed result), and words only where the words are what it checks: a check that words are absent passes whatever is said once they change.
@@ -67,7 +68,7 @@ devopsy-template-traefik is the Traefik reverse proxy for a devopsy server, run 
 - How a script or a function works, step by step, goes in its comments, never in an AGENTS.md or area: a comment changes with its code.
 - A commit's reason goes in its body; only a decision a later session must respect becomes a rule, in its area or the root, its story in the history, in the same commit: anywhere else, the next session rediscovers it or contradicts it.
 - Before adding a rule, find any line it repeats or contradicts, in its file and the root, and change that line instead: two lines on one thing drift apart.
-- A line written or changed in an AGENTS.md or area is checked before its commit (for example `Push and tag only when asked: a push publishes, a tag releases.`):
+- A line written or changed in an AGENTS.md or area is checked before its commit (for example `Commit each change once it is finished and checked, without waiting to be asked.`):
   - one rule, imperative, no bold, no prose around it;
   - a why only when something real breaks without it, saying what breaks, never an invented one, which an agent takes for a reason;
   - examples written "(for example ...)" before the colon, and one colon at most outside code;
