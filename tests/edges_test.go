@@ -204,13 +204,36 @@ func TestProxiesDockerOverlap(t *testing.T) {
 // PROXY_PRIVATE_PORT on an address of the server's own: a proxy listed by
 // its range gets in through Docker's published port, which keeps its
 // address (a 404 for a host with no router, not the allow list's 403).
-// The address is on the host's lo, and the request is sent from it.
+// The address is on the host's lo, and the request is sent from it. check
+// and --status warn while the address is not on the server, and while
+// net.ipv4.ip_nonlocal_bind is off, without which Traefik fails to start
+// at boot when the address comes up after Docker.
 func TestPrivatePublished(t *testing.T) {
 	h, dir := project(t, "privpub", map[string]string{"PROXY_PRIVATE_PORT": "10.99.0.2:8083"})
-	if out, err := docker("exec", h.name, "ip", "addr", "add", "10.99.0.2/32", "dev", "lo"); err != nil {
-		t.Fatalf("an address on lo: %v\n%s", err, out)
+	root := func(args ...string) {
+		t.Helper()
+		if out, err := docker(append([]string{"exec", h.name}, args...)...); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
 	}
+	missing, nonlocal := "10.99.0.2 is not on this server", "net.ipv4.ip_nonlocal_bind is off"
+	said := func(want ...string) {
+		t.Helper()
+		out, err := h.shErr(dir, nil, "devopsy check 2>&1")
+		status, _ := h.shErr(dir, nil, "devopsy --status 2>&1")
+		for _, w := range []string{missing, nonlocal} {
+			if err != nil || strings.Contains(out, w) != contains(want, w) || strings.Contains(status, w) != contains(want, w) {
+				t.Errorf("want %q said %v: %v\ncheck:\n%s\nstatus:\n%s", w, contains(want, w), err, out, status)
+			}
+		}
+	}
+	root("sysctl", "-qw", "net.ipv4.ip_nonlocal_bind=0")
+	said(missing, nonlocal)
+	root("ip", "addr", "add", "10.99.0.2/32", "dev", "lo")
 	t.Cleanup(func() { _, _ = docker("exec", h.name, "ip", "addr", "del", "10.99.0.2/32", "dev", "lo") })
+	said(nonlocal)
+	root("sysctl", "-qw", "net.ipv4.ip_nonlocal_bind=1")
+	said()
 	h.sh(dir, nil, "devopsy deploy")
 	h.sh(dir, nil, `devopsy proxies add front X-Front-Ip 10.99.0.0/24`)
 	code := h.sh("/", nil, `for i in $(seq 40); do
@@ -541,4 +564,14 @@ func TestBehindAProxy(t *testing.T) {
 	if after := h.sh("/", nil, "docker inspect -f '{{.Id}}' traefik-traefik-1"); after != before {
 		t.Errorf("a deploy behind the proxy recreated Traefik")
 	}
+}
+
+// contains: list has s.
+func contains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
 }

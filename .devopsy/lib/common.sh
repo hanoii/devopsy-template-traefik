@@ -38,6 +38,22 @@ private_address() {
   case $_port in *:*) printf '%s' "${_port%:*}" ;; esac
 }
 
+# private_problems: what keeps the private entrypoint, published past the
+# host's loopback, from answering, a line each: its address not on this
+# server (a typo, or a network not up yet), and, with
+# net.ipv4.ip_nonlocal_bind off, Traefik failing to start at boot when the
+# address comes up after Docker, which never starts it again.
+private_problems() {
+  _addr=$(private_address)
+  case $_addr in '' | 127.*) return 0 ;; esac
+  if command -v ip >/dev/null 2>&1 && ! ip -4 -o addr show 2>/dev/null | grep -qF " inet $_addr/"; then
+    echo "$_addr is not on this server, so the proxies reach nothing there"
+  fi
+  if [ "$(cat /proc/sys/net/ipv4/ip_nonlocal_bind 2>/dev/null)" = 0 ]; then
+    echo "net.ipv4.ip_nonlocal_bind is off, so Traefik fails to start at boot if $_addr comes up after Docker: devopsy --server-setup turns it on"
+  fi
+}
+
 # or_list WORD...: the words as a list, joined by commas and a last "or".
 or_list() {
   _list=
@@ -107,6 +123,9 @@ check_settings() {
     *:* | *[[]*)
       die "PROXY_PRIVATE_PORT must be on an IPv4 address, as 10.0.0.2:8083: on $(private_port), Traefik would see every request come from Docker's gateway, never from the proxy" ;;
   esac
+  # Said, never refused: the address may be down a moment, and the
+  # release must still go.
+  private_problems | while IFS= read -r _line; do warn "$_line"; done
   # Every resolver registers with this email. Through a tunnel only, no
   # router asks for a certificate, so none is needed.
   [ -n "${PROXY_LE_ACME_EMAIL:-}" ] || [ "${PROXY_TUNNEL_ONLY:-}" = true ] ||

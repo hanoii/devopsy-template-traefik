@@ -28,12 +28,13 @@ other server reaches, and nothing but Traefik itself gets in.
    userland proxy, and every request would come from Docker's gateway
    instead of the proxy.
 
-   The address must exist when Docker starts Traefik. If it does not,
-   Docker fails to start Traefik, and every site on the server is down
-   until it is started again. A provider's private network comes up with
-   the server. A WireGuard interface needs Docker ordered after it, for
-   example with a systemd drop-in for `docker.service` holding
-   `After=wg-quick@wg0.service` and `Wants=wg-quick@wg0.service`.
+   If the address is not up yet when Docker starts Traefik at boot,
+   Docker fails to start it and never tries again, so every site on the
+   server stays down. `devopsy --server-setup` turns on
+   `net.ipv4.ip_nonlocal_bind`, with which Traefik starts anyway and
+   answers on the address once it is up. `check`, which every release
+   runs, and `--status` warn while that setting is off, and while the
+   address is not on the server.
 
 2. Let the proxy in by its address, with the header it passes the
    visitor's IP in:

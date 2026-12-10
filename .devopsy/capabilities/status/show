@@ -81,6 +81,7 @@ case $(private_address) in
     else
       fact warning private "$(private_port), but no proxy may use it" "devopsy proxies add <name> <header> <range>"
     fi
+    private_problems | while IFS= read -r line; do fact warning private "$line"; done
     ;;
 esac
 

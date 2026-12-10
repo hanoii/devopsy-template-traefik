@@ -4,6 +4,7 @@ The `private` entrypoint, for a proxy in front of the server on another one, ove
 
 - The entrypoint is static and always there (`:8083`, plain HTTP), published on `PROXY_PRIVATE_PORT`, the host's loopback unless set, so a proxy added later is no change to Traefik's static settings.
 - `check_settings` refuses a `PROXY_PRIVATE_PORT` with no address or on every address (a bare port, `0.0.0.0`): the entrypoint is plain HTTP, and Docker's published ports skip the host's firewall.
+- `check_settings` and `--status` warn, never refuse, of what `private_problems` finds (the address not on the server, `net.ipv4.ip_nonlocal_bind` off): the address may be down a moment, and a release must still go.
 - `check_settings` refuses a `PROXY_PRIVATE_PORT` on an IPv6 address: Traefik's networks are IPv4 only, so Docker passes it through its userland proxy, and every request comes from Docker's gateway, never from a proxy's address.
 - `private_port` and `private_address` in `lib/common.sh` are the one reading of `PROXY_PRIVATE_PORT` and its default, beside `compose.yaml`'s.
 - `private-allow@file` comes first on it and lets in, by the connection's address, only the ranges of every proxy `devopsy proxies` lists (`mnt/proxies/ranges`) and `127.0.0.1/32`: Traefik is on every project's network.
