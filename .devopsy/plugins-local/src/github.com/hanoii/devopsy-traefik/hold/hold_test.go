@@ -953,3 +953,39 @@ func TestHoldPrunes(t *testing.T) {
 		t.Errorf("redirects left: %v", unseen)
 	}
 }
+
+// The errors path probes through an entrypoint whose probe has the
+// visitor's scheme when the host's routers have one: a default router is
+// on private too, whose copy sorts first, and a router middleware that
+// answers by scheme without the app (redirectScheme) would read as up
+// there through plain HTTP.
+func TestHoldProbesByScheme(t *testing.T) {
+	reset()
+	t.Cleanup(reset)
+	remember(routes(map[string][]string{"app.example.com": {"private", "web", "websecure"}}), time.Now(), time.Minute)
+	plain := &entrypoint{}
+	plain.set(true, http.StatusPermanentRedirect)
+	plainSrv := httptest.NewServer(plain)
+	defer plainSrv.Close()
+	secure := &entrypoint{}
+	secureSrv := httptest.NewTLSServer(secure)
+	defer secureSrv.Close()
+	h, err := New(context.Background(), nil, &Config{
+		Probes:   map[string]string{"private": plainSrv.URL, "websecure": secureSrv.URL},
+		MaxWait:  "10s",
+		Interval: "10ms",
+		Memory:   "1m",
+	}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		secure.set(true, http.StatusOK)
+	}()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, fromErrors("https://app.example.com/"))
+	if rec.Code != http.StatusTemporaryRedirect || len(secure.probes()) < 2 || len(plain.probes()) != 0 {
+		t.Fatalf("got %d, %d probes through websecure, %d through private", rec.Code, len(secure.probes()), len(plain.probes()))
+	}
+}

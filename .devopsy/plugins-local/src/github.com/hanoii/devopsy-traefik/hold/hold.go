@@ -253,16 +253,28 @@ func (h *Hold) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 			return
 		}
 		target = u
-		// Probed through the first entrypoint of its router's with a
-		// probe (the router serves it the same on any of them, a TLS
-		// router's plain ones left out by routerHosts), else,
-		// for a host no read knows (a first release, a HostRegexp rule),
+		// Probed through an entrypoint of its router's with a probe of
+		// the visitor's scheme, else through the first with a probe (a
+		// TLS router's plain ones left out by routerHosts): a router
+		// middleware answering by scheme without the app, such as a
+		// redirect to https, would read as up through plain HTTP, and a
+		// default router is on private too, which sorts first. Else, for
+		// a host no read knows (a first release, a HostRegexp rule),
 		// through every one: one without its router answers the probe
 		// from its catch-all, down.
-		for _, ep := range routedOn(hostname(req.Host)) {
-			if h.probes[ep] != nil {
-				ps = []*prober{h.probes[ep]}
+		eps := routedOn(hostname(req.Host))
+		for _, ep := range eps {
+			if p := h.probes[ep]; p != nil && p.scheme == target.Scheme {
+				ps = []*prober{p}
 				break
+			}
+		}
+		if ps == nil {
+			for _, ep := range eps {
+				if h.probes[ep] != nil {
+					ps = []*prober{h.probes[ep]}
+					break
+				}
 			}
 		}
 		if ps == nil {
