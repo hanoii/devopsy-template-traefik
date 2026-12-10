@@ -31,6 +31,12 @@ Any other request loses the proxies' headers, so they cannot be spoofed
 by reaching the server directly. Proxied and direct sites work on the same
 server, since each request is judged by who connected.
 
+A container on this server whose address is in a proxy's ranges is that
+proxy too, and may give any visitor IP. `devopsy proxies add` warns of a
+range that shares addresses with one of Docker's networks, or with the
+pools its next networks come from. Name a proxy on your own network by
+its addresses (`10.0.0.3/32`), or by a subnet Docker does not use.
+
 The proxies are kept in `mnt/proxies/proxies.conf`. Traefik restarts when
 the first proxy is added, when the last one is removed, or when the ranges
 of an `X-Forwarded-For` or `X-Real-Ip` proxy change, since those proxies

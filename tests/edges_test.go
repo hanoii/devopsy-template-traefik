@@ -179,6 +179,28 @@ func builds(t *testing.T, h host, router, hostname string) {
 	}
 }
 
+// devopsy proxies add warns of a range sharing addresses with one of
+// Docker's networks or pools, whose containers would be the proxy, and
+// adds it all the same; a range outside them gets no warning.
+func TestProxiesDockerOverlap(t *testing.T) {
+	h := traefik(t)
+	subnet := strings.TrimSpace(h.sh("/", nil, `docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}' traefik`))
+	t.Cleanup(func() {
+		_, _ = h.shErr(proxy, nil, "for p in inside outside; do devopsy proxies | grep -q \"^$p[[:space:]]\" && devopsy proxies remove $p; done")
+	})
+	out := h.sh(proxy, nil, `devopsy proxies add inside X-Front-Ip "$1" 2>&1`, subnet)
+	if !strings.Contains(out, "the range "+subnet+" of inside shares addresses with Docker's") {
+		t.Errorf("a range of Docker's: no warning\n%s", out)
+	}
+	out = h.sh(proxy, nil, `devopsy proxies add outside X-Front-Ip 198.51.100.7/32 2001:db8::/32 2>&1`)
+	if strings.Contains(out, "shares addresses") {
+		t.Errorf("a range outside Docker's warned\n%s", out)
+	}
+	if list := h.sh(proxy, nil, "devopsy proxies"); !strings.Contains(list, "inside") || !strings.Contains(list, "outside") {
+		t.Errorf("both added:\n%s", list)
+	}
+}
+
 // PROXY_PRIVATE_PORT on an address of the server's own: a proxy listed by
 // its range gets in through Docker's published port, which keeps its
 // address (a 404 for a host with no router, not the allow list's 403).

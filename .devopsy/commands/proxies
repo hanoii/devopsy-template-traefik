@@ -68,6 +68,38 @@ ranges() {
   done
 }
 
+# docker_ranges: the IPv4 subnets of Docker's networks on this server, and
+# of its address pools, which its next networks get theirs from (Docker's
+# defaults when none is set: 172.17 to 172.31 and 192.168, by /16).
+docker_ranges() {
+  _pools=$(docker info --format '{{range .DefaultAddressPools}}{{.Base}} {{end}}' 2>&1) ||
+    die "could not read Docker's address pools: $_pools"
+  [ -n "$_pools" ] || _pools="$(seq 17 31 | sed 's|.*|172.&.0.0/16|') 192.168.0.0/16"
+  # shellcheck disable=SC2046 # the networks, one word each
+  docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' $(docker network ls -q)
+  # shellcheck disable=SC2086 # the pools, one word each
+  printf '%s\n' $_pools
+}
+
+# docker_overlap RANGES: each IPv4 range (a word each) that shares
+# addresses with one of Docker's, with that one, a pair a line.
+docker_overlap() {
+  # shellcheck disable=SC2086 # the ranges, one word each
+  { printf 'p %s\n' $1; docker_ranges | tr ' ' '\n' | sed '/^$/d; s/^/d /'; } | awk '
+    function base(c,  p, a) { split(c, p, "/"); split(p[1], a, "."); return ((a[1] * 256 + a[2]) * 256 + a[3]) * 256 + a[4] }
+    function bits(c,  p) { split(c, p, "/"); return p[2] + 0 }
+    $2 ~ /:/ { next }
+    $1 == "p" { p[++np] = $2; next }
+    { d[++nd] = $2 }
+    END {
+      for (i = 1; i <= np; i++) for (j = 1; j <= nd; j++) {
+        m = bits(p[i]) < bits(d[j]) ? bits(p[i]) : bits(d[j])
+        s = 2 ^ (32 - m)
+        if (int(base(p[i]) / s) == int(base(d[j]) / s)) { print p[i], d[j]; break }
+      }
+    }'
+}
+
 # joined WORDS: the words, separated by spaces or lines, joined by commas.
 joined() {
   printf '%s' "$1" | tr -s ' \n' ',' | sed 's/^,//; s/,$//'
@@ -153,7 +185,12 @@ case "${1:-}" in
     valid_name "$name"
     case $header in '' | *[!A-Za-z0-9-]*) die "not a header name: $header" ;; esac
     shift 2
-    ranges "$@" >/dev/null
+    list=$(ranges "$@")
+    # A container in a proxy's range is that proxy: on websecure and
+    # private, it may give any visitor IP and scheme.
+    docker_overlap "$list" | while read -r r d; do
+      warn "the range $r of $name shares addresses with Docker's $d: a container there may use websecure and private as this proxy, giving any visitor IP; name the proxy's own addresses (for example 10.0.0.3/32), or a subnet with no Docker network in it"
+    done
     others=$(proxies | awk -v n="$name" '$1 != n')
     {
       [ -z "$others" ] || printf '%s\n' "$others"

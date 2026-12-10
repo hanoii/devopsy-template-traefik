@@ -4,6 +4,7 @@ The `proxies` plugin and the forwarded headers: how a request from a trusted pro
 
 ## The plugin and the headers
 
+- `devopsy proxies add` warns of a range sharing addresses with Docker's networks or address pools, never refuses it: the e2e tests list the `traefik` network's subnet to be a proxy from a container.
 - `devopsy proxies` keeps the proxies in `mnt/proxies/proxies.conf` and writes `mnt/dynamic/proxies.yaml` (the middleware and its ranges), which needs no restart, and `mnt/proxies/ranges`, every proxy's, for the private entrypoint's allow list (`internals/private.md`).
 - The plugin maps a request from a proxy's ranges to the visitor's IP from that proxy's header by changing the request's remote address, from which Traefik then builds X-Forwarded-For.
 - Proxies that send X-Forwarded-For or X-Real-Ip get `websecure`'s forwarded-headers trust (`static_env`, from `mnt/proxies/forwarded-ips`), since Traefik strips those headers from an untrusted peer before middlewares run; `private`'s trust is in `internals/private.md`.
