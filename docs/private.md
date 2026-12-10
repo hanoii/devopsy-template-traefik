@@ -49,8 +49,20 @@ Every router that names no entrypoint is on `private` as well, so a site
 answers the proxy with no change of its own, unless its router has a
 `tls.certresolver` or `tls=true` label. Either makes it a TLS router,
 which never matches plain HTTP, here as on the tunnel: such a site needs a
-second router, without TLS, on `private`. A site that names its
-entrypoints adds `private` to them, for example
+second router on `private`, without TLS, with the same rule and
+middlewares (`hold@file`, basic auth and the like), or the proxy's
+visitors get past them:
+
+```
+traefik.http.routers.<name>-private.rule=Host(`shop.example.com`)
+traefik.http.routers.<name>-private.entrypoints=private
+traefik.http.routers.<name>-private.middlewares=hold@file
+```
+
+Never name it `private-<name>`: Traefik gives that name to its own copy
+of `<name>` on `private`, and keeps one of the two at random.
+
+A site that names its entrypoints adds `private` to them, for example
 `traefik.http.routers.<name>.entrypoints=tunnel,private`.
 
 `devopsy @vm1-traefik --status` shows the entrypoint's address once it is

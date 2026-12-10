@@ -89,11 +89,7 @@ func TestPrivate(t *testing.T) {
 		t.Errorf("from the host, through the default loopback publish: %s, want 403", c)
 	}
 
-	subnet := strings.TrimSpace(h.sh("/", nil, `docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}' traefik`))
-	h.sh(proxy, nil, `devopsy proxies add front CF-Connecting-IP "$1"`, subnet)
-	t.Cleanup(func() {
-		_, _ = h.shErr(proxy, nil, "devopsy proxies | grep -q '^front[[:space:]]' && devopsy proxies remove front")
-	})
+	h.front("front", "CF-Connecting-IP")
 	h.routed("priv@docker")
 
 	echo := h.from("traefik", "-H", "Host: priv.example.com", "-H", "CF-Connecting-IP: 192.0.2.77", "-H", "X-Forwarded-Proto: https",
@@ -124,6 +120,63 @@ func TestPrivate(t *testing.T) {
 		t.Error("a proxy added or removed beside another restarted Traefik")
 	}
 	h.sh(proxy, nil, "devopsy proxies remove front2")
+}
+
+// On private, a proxy naming X-Real-Ip or X-Forwarded-For gives its
+// visitor, Traefik keeping both headers from the private ranges: the
+// app gets that visitor alone, never what a client put before it.
+func TestPrivateForwardedForAndRealIP(t *testing.T) {
+	h := traefik(t)
+	h.site("privip", "privip.example.com", nil, "")
+	for _, c := range []struct {
+		header  string
+		request []string
+	}{
+		{"X-Real-Ip", []string{"-H", "X-Real-Ip: 192.0.2.81", "-H", "X-Forwarded-For: 6.6.6.6"}},
+		{"X-Forwarded-For", []string{"-H", "X-Forwarded-For: 6.6.6.6, 192.0.2.81", "-H", "X-Real-Ip: 6.6.6.6"}},
+	} {
+		h.front("front", c.header)
+		h.routed("privip@docker")
+		var echo string
+		h.waitFor("the proxy let in", func() bool {
+			echo = h.from("traefik", append(c.request, "-H", "Host: privip.example.com", "http://traefik:8083/")...)
+			return strings.Contains(echo, "Host: privip.example.com")
+		})
+		if header(echo, "X-Real-Ip") != "192.0.2.81" || header(echo, "X-Forwarded-For") != "192.0.2.81" {
+			t.Errorf("a proxy naming %s:\n%s", c.header, echo)
+		}
+		h.sh(proxy, nil, "devopsy proxies remove front")
+	}
+}
+
+// A site with a TLS label needs a second router, without TLS, on private
+// (docs/private.md), named <name>-private: private-<name> is the name
+// Traefik gives its copy of the TLS router there, and Traefik keeps
+// either one from a build to the next.
+func TestPrivateSecondRouter(t *testing.T) {
+	h := traefik(t)
+	h.front("front", "X-Front-Ip")
+	h.site("second", "second.example.com", []string{
+		"routers.<name>.tls=true",
+		"routers.<name>-private.rule=Host(`second.example.com`)",
+		"routers.<name>-private.entrypoints=private",
+	}, "")
+	builds(t, h, "second-private", "second.example.com")
+}
+
+// builds: hostname answers a proxy on private through router, each time
+// Traefik builds its routers, which a site added makes it do.
+func builds(t *testing.T, h host, router, hostname string) {
+	t.Helper()
+	for i, other := range []string{"", "b", "c", "d", "e"} {
+		if other != "" {
+			h.site(router+other, router+other+".example.com", nil, "")
+		}
+		code := h.from("traefik", "-o", "/dev/null", "-w", "%{http_code}", "-H", "Host: "+hostname, "http://traefik:8083/")
+		if code != "200" {
+			t.Errorf("build %d: %s on private through %s, want 200", i, code, router)
+		}
+	}
 }
 
 // PROXY_PRIVATE_PORT on an address of the server's own: a proxy listed by

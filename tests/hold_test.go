@@ -77,11 +77,7 @@ func TestHoldHostRegexp(t *testing.T) {
 // removed site's 404.
 func TestHoldThroughTunnelAndPrivate(t *testing.T) {
 	h := traefik(t)
-	subnet := strings.TrimSpace(h.sh("/", nil, `docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}' traefik`))
-	h.sh(proxy, nil, `devopsy proxies add front X-Front-Ip "$1"`, subnet)
-	t.Cleanup(func() {
-		_, _ = h.shErr(proxy, nil, "devopsy proxies | grep -q '^front[[:space:]]' && devopsy proxies remove front")
-	})
+	h.front("front", "X-Front-Ip")
 	for _, ep := range []struct{ name, network, url string }{
 		{"tunnel", "tunnel", "http://traefik.tunnel:8081/"},
 		{"private", "traefik", "http://traefik:8083/"},
@@ -168,6 +164,38 @@ func TestHoldRedirectScheme(t *testing.T) {
 			docker wait "$1" >/dev/null && docker start "$1" >/dev/null && wait; cat "/tmp/$1"`, c.name)
 		if a := parseAnswer(out); a.Code != 307 || a.Location != "https://"+c.name+".example.com/" || a.Time < 2 {
 			t.Errorf("%s: %+v, want held until the start, then a 307 to the same URL", c.name, a)
+		}
+	}
+}
+
+// A visitor who came to the proxy in front over HTTPS (its
+// X-Forwarded-Proto, which private keeps) is sent back, once the site
+// answers again, to the https URL it asked for, whether the hold caught
+// its port closed (the errors middleware) or its router gone (the
+// catch-all): a 307 to http:// sends a POST's body in the clear to the
+// proxy, whose redirect to https then makes it a GET.
+func TestHoldPrivateKeepsScheme(t *testing.T) {
+	h := traefik(t)
+	h.front("front", "X-Front-Ip")
+	for _, c := range []struct {
+		name, stop string
+		gone       bool
+	}{
+		{"schemeclosing", `docker kill -s TERM "$1" >/dev/null && sleep 0.5`, false},
+		{"schemegone", `docker stop "$1" >/dev/null`, true},
+	} {
+		h.site(c.name, c.name+".example.com", append([]string{"services.<name>.loadbalancer.server.port=80"}, hold...), closing[0], closing[1:]...)
+		h.sh("/", nil, c.stop, c.name)
+		if c.gone {
+			h.unrouted(c.name + "@docker")
+		}
+		out := h.sh("/", nil, `
+			docker run --rm -q --network traefik curlimages/curl:8.15.0 -s -o /dev/null --max-time 60 -H "Host: $1.example.com" \
+				-H 'X-Forwarded-Proto: https' -H 'X-Front-Ip: 192.0.2.80' \
+				-w '%{http_code} %{time_total} %{redirect_url}' http://traefik:8083/ >/tmp/scheme &
+			docker wait "$1" >/dev/null; sleep 4; docker start "$1" >/dev/null; wait; cat /tmp/scheme`, c.name)
+		if a := parseAnswer(out); a.Code != 307 || a.Time < 2 || a.Location != "https://"+c.name+".example.com/" {
+			t.Errorf("%s: %+v, want held until the start, then a 307 to https://%s.example.com/", c.name, a, c.name)
 		}
 	}
 }

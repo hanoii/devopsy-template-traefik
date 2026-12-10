@@ -112,6 +112,17 @@ func (h host) routed(router string) {
 	})
 }
 
+// front adds a proxy for the traefik network's subnet, so a container
+// there is the proxy in front, and removes it when the test ends.
+func (h host) front(name, header string) {
+	h.t.Helper()
+	subnet := strings.TrimSpace(h.sh("/", nil, `docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}' traefik`))
+	h.sh(proxy, nil, `devopsy proxies add "$1" "$2" "$3"`, name, header, subnet)
+	h.t.Cleanup(func() {
+		_, _ = h.shErr(proxy, nil, `devopsy proxies | grep -q "^$1[[:space:]]" && devopsy proxies remove "$1"`, name)
+	})
+}
+
 // named: name is Traefik's for router, or for one of its copies per
 // entrypoint, <entrypoint>-<router>, which Traefik makes when the router's
 // entrypoints have middlewares of their own.

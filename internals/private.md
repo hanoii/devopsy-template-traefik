@@ -11,7 +11,7 @@ The `private` entrypoint, for a proxy in front of the server on another one, ove
 - `private-allow@file` is a dynamic file, rewritten by `static_env`, so a proxy added or removed restarts Traefik only when `devopsy proxies` did before (`internals/proxies.md`).
 - The entrypoint's forwarded-headers trust is static, the private ranges in `compose.yaml`, never the proxies' ranges: in `mnt/traefik.env` those would restart Traefik on every proxy added, and the allow list already narrows who gets in.
 - It takes `forwarded@file`, and `proxies@file` while proxies are listed, as `websecure` does.
-- It is a default entrypoint on every server, beside `tunnel` or beside `web` and `websecure`: only a proxy listed reaches it, and every site whose router has no TLS label then answers the proxy with no label of its own.
+- It is a default entrypoint on every server (`internals/tunnel.md`), since only a proxy listed reaches it, and every site whose router has no TLS label then answers the proxy with no label of its own.
 - Traefik splits a router on `private` and another entrypoint into one per entrypoint, `<entrypoint>-<name>`, since each has middlewares of its own (`internals/hold.md` for the names).
 - Traefik answers to `origin` on the `tunnel` network beside `traefik`, so a tunnel's route to `http://origin.tunnel:8081` also fits a server where a cache in front takes that alias.
 - A cache taking `origin` holds the `proxy` role on its server, in Traefik's place: two services with the alias on one `tunnel` network would each get the connectors' requests.
