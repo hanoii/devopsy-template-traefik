@@ -91,9 +91,9 @@ For the environment `prod` of a project `shop`, its compose name
     as the registry's pull router writes it;
   - ``HostRegexp(`^app\.localhost$`)``, the templates' rule while they
     have no host.
-- A router's `entrypoints`, among `web`, `websecure` and `tunnel`, or
-  `tunnel` alone on a server whose sites are all tunneled
-  (`PROXY_TUNNEL_ONLY=true`); its
+- A router's `entrypoints`, among `web`, `websecure`, `tunnel` and
+  `private`, or `tunnel` and `private` alone on a server whose sites are
+  all tunneled (`PROXY_TUNNEL_ONLY=true`); its
   `priority`, a number; its `respondingtimeouts.readtimeout`, a
   duration `<n>s`, `<n>m` or `<n>h` above 0, at most the server's
   `PROXY_VET_READ_TIMEOUT` (600s unless set, [Slow

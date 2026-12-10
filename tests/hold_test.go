@@ -67,33 +67,47 @@ func TestHoldHostRegexp(t *testing.T) {
 	}
 }
 
-// A tunneled site's stop, its port closed and then its router gone: held
-// until the start. The probes come from Traefik's loopback, past the
-// entrypoint's allow list: refused, a 403 would read as the site being up.
-func TestHoldThroughTunnel(t *testing.T) {
+// A site's stop on a plain HTTP entrypoint, the tunnel's or the private
+// one a proxy in front uses, its port closed and then its router gone:
+// held until the start. The probes come from Traefik's loopback, past
+// each entrypoint's allow list: refused, a 403 would read as the site
+// being up. Its router is on both, as on a tunnel-only server, which
+// Traefik splits into tunnel-<name> and private-<name>: the hold still
+// finds the container carrying <name>, or the router gone would get the
+// removed site's 404.
+func TestHoldThroughTunnelAndPrivate(t *testing.T) {
 	h := traefik(t)
-	tunneled := []string{"routers.<name>.entrypoints=tunnel", "services.<name>.loadbalancer.server.port=80"}
-	h.site("tunclosing", "tunclosing.example.com", append(tunneled, hold...), closing[0], closing[1:]...)
-	h.site("tungone", "tungone.example.com", append(tunneled, hold...), closing[0], closing[1:]...)
-	for _, c := range []struct {
-		name, stop string
-		gone       bool
-	}{
-		{"tunclosing", `docker kill -s TERM "$1" >/dev/null && sleep 0.5`, false},
-		{"tungone", `docker stop "$1" >/dev/null`, true},
+	subnet := strings.TrimSpace(h.sh("/", nil, `docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}' traefik`))
+	h.sh(proxy, nil, `devopsy proxies add front X-Front-Ip "$1"`, subnet)
+	t.Cleanup(func() {
+		_, _ = h.shErr(proxy, nil, "devopsy proxies | grep -q '^front[[:space:]]' && devopsy proxies remove front")
+	})
+	for _, ep := range []struct{ name, network, url string }{
+		{"tunnel", "tunnel", "http://traefik.tunnel:8081/"},
+		{"private", "traefik", "http://traefik:8083/"},
 	} {
-		h.sh("/", nil, c.stop, c.name)
-		// Traefik drops a stopped site's router a moment later: until then a
-		// request goes to its address, unheld.
-		if c.gone {
-			h.unrouted(c.name + "@docker")
-		}
-		out := h.sh("/", nil, `
-			docker run --rm -q --network tunnel curlimages/curl:8.15.0 -s -o /dev/null --max-time 60 -H "Host: $1.example.com" \
-				-w '%{http_code} %{time_total} %{redirect_url}' http://traefik.tunnel:8081/ >/tmp/through &
-			docker wait "$1" >/dev/null; sleep 4; docker start "$1" >/dev/null; wait; cat /tmp/through`, c.name)
-		if a := parseAnswer(out); a.Code != 307 || a.Time < 2 || !strings.Contains(a.Location, c.name+".example.com") {
-			t.Errorf("%s: %+v, want held until the start, then a 307 to the same URL", c.name, a)
+		labels := []string{"routers.<name>.entrypoints=tunnel,private", "services.<name>.loadbalancer.server.port=80"}
+		for _, c := range []struct {
+			name, stop string
+			gone       bool
+		}{
+			{ep.name + "closing", `docker kill -s TERM "$1" >/dev/null && sleep 0.5`, false},
+			{ep.name + "gone", `docker stop "$1" >/dev/null`, true},
+		} {
+			h.site(c.name, c.name+".example.com", append(labels, hold...), closing[0], closing[1:]...)
+			h.sh("/", nil, c.stop, c.name)
+			// Traefik drops a stopped site's router a moment later: until then a
+			// request goes to its address, unheld.
+			if c.gone {
+				h.unrouted(c.name + "@docker")
+			}
+			out := h.sh("/", nil, `
+				docker run --rm -q --network "$2" curlimages/curl:8.15.0 -s -o /dev/null --max-time 60 -H "Host: $1.example.com" \
+					-w '%{http_code} %{time_total} %{redirect_url}' "$3" >/tmp/through &
+				docker wait "$1" >/dev/null; sleep 4; docker start "$1" >/dev/null; wait; cat /tmp/through`, c.name, ep.network, ep.url)
+			if a := parseAnswer(out); a.Code != 307 || a.Time < 2 || !strings.Contains(a.Location, c.name+".example.com") {
+				t.Errorf("%s: %+v, want held until the start, then a 307 to the same URL", c.name, a)
+			}
 		}
 	}
 }

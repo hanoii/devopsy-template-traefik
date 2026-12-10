@@ -20,11 +20,12 @@ warn() {
 }
 
 # The certificate resolvers, as compose.yaml defines them, the DNS-01
-# ones apart (a wildcard's), and the entrypoints sites use. Traefik's own
-# entrypoints, traefik (the API) and hold (the loopback), are no site's.
+# ones apart (a wildcard's), and the entrypoints sites use, in
+# compose.yaml's order. Traefik's own entrypoints, traefik (the API) and
+# hold (the loopback), are no site's.
 dns01_resolvers='le-dns01-selfhosted le-dns01-cloudflare'
 resolvers="le-http01 $dns01_resolvers"
-site_entrypoints='web websecure tunnel'
+site_entrypoints='web websecure tunnel private'
 
 # or_list WORD...: the words as a list, joined by commas and a last "or".
 or_list() {
@@ -84,6 +85,15 @@ check_settings() {
     '' | true | false) ;;
     *) die "PROXY_TUNNEL_ONLY must be true, false or unset: $PROXY_TUNNEL_ONLY" ;;
   esac
+  # The private entrypoint is plain HTTP: a bare port, or one on every
+  # address, would publish it to the internet, past the host's firewall,
+  # which Docker's published ports skip.
+  _private=${PROXY_PRIVATE_PORT:-127.0.0.1:8083}
+  case $_private in *:*) _addr=${_private%:*} ;; *) _addr= ;; esac
+  case $_addr in
+    '' | 0.0.0.0 | :: | '[::]')
+      die "PROXY_PRIVATE_PORT must name the private address to listen on, as 10.0.0.2:8083: $_private publishes plain HTTP on every address of the server" ;;
+  esac
   # Every resolver registers with this email. Through a tunnel only, no
   # router asks for a certificate, so none is needed.
   [ -n "${PROXY_LE_ACME_EMAIL:-}" ] || [ "${PROXY_TUNNEL_ONLY:-}" = true ] ||
@@ -133,9 +143,9 @@ warn_unvetted() {
 }
 
 # vet_settings: what lib/vet reads, in mnt/vet/, a file a setting, one
-# value a line: the base domain (empty: none), the entrypoints (tunnel
-# alone on a server whose sites are all tunneled, PROXY_TUNNEL_ONLY, so no
-# project user's router opens web or websecure there) and the resolvers,
+# value a line: the base domain (empty: none), the entrypoints (tunnel and
+# private alone on a server whose sites are all tunneled, PROXY_TUNNEL_ONLY,
+# so no project user's router opens web or websecure there) and the resolvers,
 # the most custom domains a project may hold (PROXY_VET_HOSTS), the longest
 # read timeout a project's router may ask for, in seconds
 # (PROXY_VET_READ_TIMEOUT), the curl
@@ -148,7 +158,7 @@ vet_settings() {
   write_if_changed "$dir/mnt/vet/base-domain" "${PROXY_BASE_DOMAIN:-}
 " || true
   _eps=$site_entrypoints
-  [ "${PROXY_TUNNEL_ONLY:-}" != true ] || _eps=tunnel
+  [ "${PROXY_TUNNEL_ONLY:-}" != true ] || _eps='tunnel private'
   # shellcheck disable=SC2086 # the lists, a word each
   write_if_changed "$dir/mnt/vet/entrypoints" "$(printf '%s\n' $_eps)
 " || true
@@ -375,7 +385,7 @@ subnet_list() {
 #   the plugin, which answers once a router answers the visitor's URL. The
 #   visitor gets a 307 to that URL (statusRewrites: Traefik passes the
 #   original status otherwise), or past the wait the page under it.
-# - The catch-alls on websecure and tunnel, at priority 1: a request no
+# - The catch-alls on websecure, tunnel and private, at priority 1: a request no
 #   router took, held when its host lost a router naming hold@file
 #   moments ago (read from the API) and a container still carries it
 #   (asked of Docker), else a 404 as Traefik's own.
@@ -385,10 +395,11 @@ subnet_list() {
 # provider.
 hold_middleware() {
   _probes='            websecure: https://127.0.0.1:443
-            tunnel: http://127.0.0.1:8081'
+            tunnel: http://127.0.0.1:8081
+            private: http://127.0.0.1:8083'
   _catchall=
   _routers=
-  for _ep in websecure tunnel; do
+  for _ep in websecure tunnel private; do
     _catchall="$_catchall
     hold-$_ep:
       plugin:
@@ -441,11 +452,11 @@ $_probes$_catchall
 
 # Traefik's static settings that depend on what is enabled, in
 # mnt/traefik.env (compose.yaml's env_file): the entrypoints' middlewares
-# (a visitor's Forwarded removed on websecure and tunnel, then `devopsy
-# proxies` on websecure and the tunnel's on tunnel), the local plugins,
-# the forwarded-headers trust, the default entrypoints, and what Traefik
-# reaches directly behind an HTTP proxy (no_proxy_list). One writer,
-# called by deploy and proxies.
+# (a visitor's Forwarded removed on websecure, tunnel and private, then
+# `devopsy proxies` on websecure and private and the tunnel's on tunnel),
+# the local plugins, the forwarded-headers trust, the default entrypoints,
+# and what Traefik reaches directly behind an HTTP proxy (no_proxy_list).
+# One writer, called by deploy and proxies.
 #
 # The tunnel entrypoint trusts its network's subnet, read from Docker: its
 # visitor's IP from CF-Connecting-IP (the `tunnel` middleware, the proxies
@@ -457,6 +468,11 @@ $_probes$_catchall
 # the connection's address, never a header): Traefik is on every project's
 # network, and a project's container there would skip Cloudflare's rules.
 # Traefik's own loopback stays in, for the hold's probes (hold_middleware).
+#
+# The private entrypoint takes requests only from the proxies' ranges
+# (`private-allow`, first on it, from mnt/proxies/ranges, which `devopsy
+# proxies` writes) and Traefik's loopback, for the same reasons. Its
+# forwarded-headers trust is static, the private ranges (compose.yaml).
 #
 # An entrypoint naming a missing middleware breaks every router: a
 # middleware's file is written before the env names it, and removed only
@@ -485,6 +501,7 @@ http:
 " || true
   _websecure=forwarded@file
   _tunnelmw=tunnel-allow@file,forwarded@file
+  _privatemw=private-allow@file,forwarded@file
 
   # Proxies: configured and their middleware written (`devopsy proxies`).
   _proxies=false
@@ -497,8 +514,26 @@ http:
 "
     fi
     _websecure="$_websecure,proxies@file"
+    _privatemw="$_privatemw,proxies@file"
   fi
   _env="${_env}TRAEFIK_ENTRYPOINTS_WEBSECURE_HTTP_MIDDLEWARES=$_websecure
+"
+
+  # The private entrypoint: the proxies' ranges, by the connection's
+  # address, and Traefik's loopback for the hold's probes. A dynamic file,
+  # so a proxy added or removed restarts nothing more than before.
+  _ranges=
+  [ "$_proxies" = false ] || [ ! -s "$dir/mnt/proxies/ranges" ] || _ranges=$(cat "$dir/mnt/proxies/ranges")
+  write_dynamic "$dir/mnt/dynamic/private-allow.yaml" "# Written by 'devopsy deploy' and 'devopsy proxies': who may use the private entrypoint.
+http:
+  middlewares:
+    private-allow:
+      ipAllowList:
+        sourceRange:
+          - 127.0.0.1/32
+$(subnet_list "$_ranges" '          ')
+" || true
+  _env="${_env}TRAEFIK_ENTRYPOINTS_PRIVATE_HTTP_MIDDLEWARES=$_privatemw
 "
 
   # The tunnel: once its network exists.
@@ -545,7 +580,8 @@ $(subnet_list "$_subnet" '                ')
 
   # Routers naming no entrypoint: only the tunnel's on a server whose sites
   # are all tunneled, else web and websecure, so a tunnel opens no site
-  # that does not name it (a router's entrypoints label).
+  # that does not name it (a router's entrypoints label). The private
+  # entrypoint on both, since only a proxy added reaches it.
   if [ "${PROXY_TUNNEL_ONLY:-}" = true ]; then
     _env="${_env}TRAEFIK_ENTRYPOINTS_TUNNEL_ASDEFAULT=true
 "
@@ -554,6 +590,8 @@ $(subnet_list "$_subnet" '                ')
 TRAEFIK_ENTRYPOINTS_WEBSECURE_ASDEFAULT=true
 "
   fi
+  _env="${_env}TRAEFIK_ENTRYPOINTS_PRIVATE_ASDEFAULT=true
+"
 
   _noproxy=$(no_proxy_list) || exit 1
   _env="${_env}PROXY_NO_PROXY=$_noproxy

@@ -17,7 +17,8 @@
 # headers. Proxies using X-Forwarded-For or X-Real-Ip are
 # also trusted for Traefik's forwarded headers. Adding the first proxy,
 # removing the last one, or changing those trusted ranges restarts Traefik;
-# anything else does not.
+# anything else does not. Every proxy may also use the private entrypoint
+# (PROXY_PRIVATE_PORT), which nothing else reaches.
 #
 # The tunnel network's connectors (a Cloudflare Tunnel) are trusted on the
 # tunnel entrypoint, built in: listed here, never added or removed (its
@@ -25,7 +26,8 @@
 #
 # State lives in mnt/ (shared/mnt on a server), so releases keep it:
 # mnt/proxies/proxies.conf, the proxies; mnt/proxies/forwarded-ips, the
-# ranges trusted for forwarded headers; mnt/dynamic/proxies.yaml, the
+# ranges trusted for forwarded headers; mnt/proxies/ranges, every proxy's,
+# the private entrypoint's allow list; mnt/dynamic/proxies.yaml, the
 # middleware. mnt/traefik.env, Traefik's static settings, comes from
 # static_env (lib/common.sh), shared with deploy.
 set -eu
@@ -33,6 +35,7 @@ set -eu
 
 conf=$dir/mnt/proxies/proxies.conf
 forwarded_file=$dir/mnt/proxies/forwarded-ips
+ranges_file=$dir/mnt/proxies/ranges
 dynamic=$dir/mnt/dynamic/proxies.yaml
 mkdir -p "$dir/mnt/proxies" "$dir/mnt/dynamic"
 
@@ -67,7 +70,7 @@ ranges() {
 
 apply() {
   if [ -z "$(proxies)" ]; then
-    rm -f "$forwarded_file"
+    rm -f "$forwarded_file" "$ranges_file"
     # Drops the proxies from the entrypoint, then their middleware.
     static_env
     echo "proxies: none, real client IPs are off"
@@ -83,6 +86,7 @@ http:
           proxies:
 "
   forwarded=
+  all=
   while read -r name header sources; do
     # shellcheck disable=SC2086
     r=$(ranges $sources) || exit 1
@@ -92,6 +96,7 @@ http:
               trustedIPs:
 $(printf '%s\n' "$r" | sed 's/^/                - /')
 "
+    all="$all $(echo "$r" | tr '\n' ' ')"
     case $(echo "$header" | tr '[:upper:]' '[:lower:]') in
       x-forwarded-for | x-real-ip) forwarded="$forwarded $(echo "$r" | tr '\n' ' ')" ;;
     esac
@@ -108,6 +113,7 @@ EOT
   else
     rm -f "$forwarded_file"
   fi
+  write_if_changed "$ranges_file" "$(printf '%s' "$all" | tr -s ' \n' ',' | sed 's/^,//; s/,$//')" || true
   static_env
   proxies | while read -r name header _; do echo "proxies: $name ($header)"; done
 }

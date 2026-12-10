@@ -49,6 +49,10 @@ home:
 17 4 * * 1  cd ~/traefik/prod/current && flock ~/traefik/prod/.lock devopsy proxies refresh
 ```
 
+A proxy on another server that reaches this one over a private network,
+as plain HTTP, uses the `private` entrypoint, which only the proxies
+listed here may use ([A proxy in front on a private network](private.md)).
+
 Load balancers that pass TCP connections with the PROXY protocol (HAProxy,
 most cloud network load balancers) need no plugin, since Traefik supports
 the protocol natively. Set

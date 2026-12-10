@@ -26,7 +26,7 @@ Holding a site's visitors through its app's stop, rather than a 502 or a 404, fo
 ## The router gone
 
 - A site whose router is gone is held by a catch-all with a memory from the API: Traefik builds every middleware again on each dynamic configuration change, so the plugin's constructor is the event, and a catch-all instance reads `/api/http/routers` then and 0.25, 1 and 3 s later (one reader, a change starting them over).
-- The memory keeps the literal `Host()`s of the routers naming `hold@file`, with their entrypoints, since the errors path probes through one of them (a tunneled site has only `tunnel`).
+- The memory keeps the literal `Host()`s of the routers naming `hold@file`, with their entrypoints, since the errors path probes through one of them (a tunneled site has only `tunnel` and `private`).
 - The memory keeps a Docker router's name, and for a router with one entrypoint named `<entrypoint>-<name>` also `<name>`: Traefik names so its copies of a router whose entrypoints have middlewares of their own, while the labels carry `<name>`, so a removal found by neither would end the hold of such a router at once.
 - The memory is a difference between reads (present before, absent now: gone), since the API shows a new configuration about when the constructor runs, sometimes a moment after.
 - A request for a host the last read had waits while those reads are due, up to 5 s (a host with only a path router pays it for its 404 right after a change).

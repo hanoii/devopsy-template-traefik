@@ -203,6 +203,8 @@ Projects that do not trust each other belong on separate servers.
 - [Domains](docs/domains.md): wildcard URLs and the `domains` report.
 - [Real client IPs behind proxies and CDNs](docs/proxies.md).
 - [Behind a Cloudflare Tunnel](docs/tunnel.md).
+- [A proxy in front on a private network](docs/private.md): a cache or a
+  load balancer on another server.
 - [Stopped sites](docs/hold.md): holding visitors through a site's stops.
 - [Project users' labels](docs/vet.md): what a project user's labels may
   set, custom domains and their records, what a refusal says, and setting
