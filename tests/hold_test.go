@@ -215,6 +215,11 @@ func TestHoldNot(t *testing.T) {
 	h.sh("/", nil, "docker stop plain stopped >/dev/null")
 	h.unrouted("plain@docker")
 	h.unrouted("stopped@docker")
+	// The hold answers X-Devopsy-Hold: no at once, from its own reads of
+	// the routers, which may come a moment after the API's change.
+	h.waitFor("the hold's read of stopped's router gone", func() bool {
+		return h.request("https://stopped.example.com/", "-H", "X-Devopsy-Hold: no").Code == 503
+	})
 
 	for _, c := range []struct {
 		name  string
