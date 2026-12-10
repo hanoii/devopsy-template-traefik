@@ -104,12 +104,24 @@ func (h host) routed(router string) {
 			return false
 		}
 		for _, r := range routers {
-			if r.Name == router || strings.HasSuffix(r.Name, "-"+router) {
+			if named(r.Name, router) {
 				return true
 			}
 		}
 		return false
 	})
+}
+
+// named: name is Traefik's for router, or for one of its copies per
+// entrypoint, <entrypoint>-<router>, which Traefik makes when the router's
+// entrypoints have middlewares of their own.
+func named(name, router string) bool {
+	for _, ep := range []string{"", "web-", "websecure-", "tunnel-", "private-"} {
+		if name == ep+router {
+			return true
+		}
+	}
+	return false
 }
 
 // entrypoints: those of router and of its copies per entrypoint (routed),
@@ -125,7 +137,7 @@ func (h host) entrypoints(router string) []string {
 	}
 	var eps []string
 	for _, r := range routers {
-		if r.Name == router || strings.HasSuffix(r.Name, "-"+router) {
+		if named(r.Name, router) {
 			eps = append(eps, r.EntryPoints...)
 		}
 	}
@@ -144,7 +156,7 @@ func (h host) unrouted(router string) {
 			return false
 		}
 		for _, r := range routers {
-			if r.Name == router || strings.HasSuffix(r.Name, "-"+router) {
+			if named(r.Name, router) {
 				return false
 			}
 		}

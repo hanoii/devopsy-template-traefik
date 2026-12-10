@@ -68,12 +68,13 @@ func TestTunnelTrust(t *testing.T) {
 
 // The private entrypoint takes a proxy in front on another server: only
 // the ranges of `devopsy proxies` and Traefik's loopback get in, by the
-// connection's address, so a site's container cannot use it. From a
-// proxy, the visitor's IP comes from its header and its X-Forwarded-Proto
-// is kept, the entrypoint being plain HTTP; a visitor's Forwarded never
-// reaches the site. Every router naming no entrypoint is on it, one
-// naming its own is not. A proxy removed is refused again, with no
-// restart of its own.
+// connection's address, so neither a site's container nor the host, as
+// published by default, can use it. From a proxy, the visitor's IP comes
+// from its header and its X-Forwarded-Proto is kept, the entrypoint being
+// plain HTTP; a visitor's Forwarded never reaches the site, nor, from a
+// proxy naming a header of its own, a client's X-Forwarded-For. Every
+// router naming no entrypoint is on it, one naming its own is not. A
+// proxy removed is refused again, with no restart of its own.
 func TestPrivate(t *testing.T) {
 	h := traefik(t)
 	h.site("priv", "priv.example.com", nil, "")
@@ -83,6 +84,9 @@ func TestPrivate(t *testing.T) {
 	}
 	if c := code("traefik", "priv.example.com"); c != "403" {
 		t.Errorf("with no proxy: %s, want 403", c)
+	}
+	if c := h.sh("/", nil, `curl -s -o /dev/null -w '%{http_code}' -H 'Host: priv.example.com' http://127.0.0.1:8083/`); c != "403" {
+		t.Errorf("from the host, through the default loopback publish: %s, want 403", c)
 	}
 
 	subnet := strings.TrimSpace(h.sh("/", nil, `docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}' traefik`))
@@ -97,6 +101,10 @@ func TestPrivate(t *testing.T) {
 	if header(echo, "X-Real-Ip") != "192.0.2.77" || header(echo, "X-Forwarded-For") != "192.0.2.77" || header(echo, "X-Forwarded-Proto") != "https" ||
 		header(echo, "X-Forwarded-Host") != "priv.example.com" || header(echo, "Forwarded") != "" {
 		t.Errorf("from the proxy:\n%s", echo)
+	}
+	echo = h.from("traefik", "-H", "Host: priv.example.com", "-H", "X-Forwarded-For: 192.0.2.66", "http://traefik:8083/")
+	if strings.Contains(header(echo, "X-Forwarded-For"), "192.0.2.66") {
+		t.Errorf("from the proxy without its header, a client's X-Forwarded-For passed on:\n%s", echo)
 	}
 	if c := code("tunnel", "priv.example.com"); c != "403" {
 		t.Errorf("from outside the proxy's range: %s, want 403", c)
@@ -116,6 +124,27 @@ func TestPrivate(t *testing.T) {
 		t.Error("a proxy added or removed beside another restarted Traefik")
 	}
 	h.sh(proxy, nil, "devopsy proxies remove front2")
+}
+
+// PROXY_PRIVATE_PORT on an address of the server's own: a proxy listed by
+// its range gets in through Docker's published port, which keeps its
+// address (a 404 for a host with no router, not the allow list's 403).
+// The address is on the host's lo, and the request is sent from it.
+func TestPrivatePublished(t *testing.T) {
+	h, dir := project(t, "privpub", map[string]string{"PROXY_PRIVATE_PORT": "10.99.0.2:8083"})
+	if out, err := docker("exec", h.name, "ip", "addr", "add", "10.99.0.2/32", "dev", "lo"); err != nil {
+		t.Fatalf("an address on lo: %v\n%s", err, out)
+	}
+	t.Cleanup(func() { _, _ = docker("exec", h.name, "ip", "addr", "del", "10.99.0.2/32", "dev", "lo") })
+	h.sh(dir, nil, "devopsy deploy")
+	h.sh(dir, nil, `devopsy proxies add front X-Front-Ip 10.99.0.0/24`)
+	code := h.sh("/", nil, `for i in $(seq 40); do
+			c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -H 'Host: nothing.example.com' http://10.99.0.2:8083/) && [ "$c" != 000 ] && break
+			sleep 0.25
+		done; echo "$c"`)
+	if strings.TrimSpace(code) != "404" {
+		t.Errorf("from the proxy's range: %s, want 404 (in, no router)", code)
+	}
 }
 
 // devopsy proxies add: requests from a proxy's ranges get the visitor

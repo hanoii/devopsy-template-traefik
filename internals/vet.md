@@ -53,7 +53,7 @@
 - Resolve the vet's directory once (`cd -P`) and read `mnt/vet/` beside it: one run reads one release's program and settings, and a rollback of Traefik rolls the vet back.
 - Read the server's settings from `mnt/vet/`, which `vet_settings` writes at each `deploy`, never from `.env`: `.env` may hold a change not yet deployed.
 - Keep `site_entrypoints` and `resolvers` (`lib/common.sh`, `check_settings`'s too) to what `compose.yaml` defines for sites (`TestVetSettings`): a router naming one Traefik lacks gets nothing, which Traefik only logs.
-- Give the vet `tunnel` alone as the site entrypoints on a server whose sites are all tunneled (`PROXY_TUNNEL_ONLY=true`, `vet_settings`): a project user's router naming `web` or `websecure` there would open its site on the server's own ports.
+- Give the vet `tunnel` and `private` alone as the site entrypoints on a server whose sites are all tunneled (`PROXY_TUNNEL_ONLY=true`, `vet_settings`): a project user's router naming `web` or `websecure` there would open its site on the server's own ports.
 
 ## Its messages
 

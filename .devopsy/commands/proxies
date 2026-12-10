@@ -68,6 +68,11 @@ ranges() {
   done
 }
 
+# joined WORDS: the words, separated by spaces or lines, joined by commas.
+joined() {
+  printf '%s' "$1" | tr -s ' \n' ',' | sed 's/^,//; s/,$//'
+}
+
 apply() {
   if [ -z "$(proxies)" ]; then
     rm -f "$forwarded_file" "$ranges_file"
@@ -109,11 +114,11 @@ EOT
     echo "proxies: wrote mnt/dynamic/proxies.yaml"
   fi
   if [ -n "$forwarded" ]; then
-    write_if_changed "$forwarded_file" "$(printf '%s' "$forwarded" | tr -s ' \n' ',' | sed 's/^,//; s/,$//')" || true
+    write_if_changed "$forwarded_file" "$(joined "$forwarded")" || true
   else
     rm -f "$forwarded_file"
   fi
-  write_if_changed "$ranges_file" "$(printf '%s' "$all" | tr -s ' \n' ',' | sed 's/^,//; s/,$//')" || true
+  write_if_changed "$ranges_file" "$(joined "$all")" || true
   static_env
   proxies | while read -r name header _; do echo "proxies: $name ($header)"; done
 }

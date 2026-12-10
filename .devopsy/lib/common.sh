@@ -27,6 +27,17 @@ dns01_resolvers='le-dns01-selfhosted le-dns01-cloudflare'
 resolvers="le-http01 $dns01_resolvers"
 site_entrypoints='web websecure tunnel private'
 
+# private_port: where the private entrypoint is published, the host's
+# loopback unless set, as compose.yaml has it; private_address: its
+# address, empty for a bare port.
+private_port() {
+  printf '%s' "${PROXY_PRIVATE_PORT:-127.0.0.1:8083}"
+}
+private_address() {
+  _port=$(private_port)
+  case $_port in *:*) printf '%s' "${_port%:*}" ;; esac
+}
+
 # or_list WORD...: the words as a list, joined by commas and a last "or".
 or_list() {
   _list=
@@ -87,12 +98,14 @@ check_settings() {
   esac
   # The private entrypoint is plain HTTP: a bare port, or one on every
   # address, would publish it to the internet, past the host's firewall,
-  # which Docker's published ports skip.
-  _private=${PROXY_PRIVATE_PORT:-127.0.0.1:8083}
-  case $_private in *:*) _addr=${_private%:*} ;; *) _addr= ;; esac
-  case $_addr in
-    '' | 0.0.0.0 | :: | '[::]')
-      die "PROXY_PRIVATE_PORT must name the private address to listen on, as 10.0.0.2:8083: $_private publishes plain HTTP on every address of the server" ;;
+  # which Docker's published ports skip. On IPv6, Traefik's networks being
+  # IPv4 only, Docker passes it through its userland proxy, and every
+  # request comes from Docker's gateway, never from a proxy's address.
+  case $(private_address) in
+    '' | 0.0.0.0)
+      die "PROXY_PRIVATE_PORT must name the private address to listen on, as 10.0.0.2:8083: $(private_port) publishes plain HTTP on every address of the server" ;;
+    *:* | *[[]*)
+      die "PROXY_PRIVATE_PORT must be on an IPv4 address, as 10.0.0.2:8083: on $(private_port), Traefik would see every request come from Docker's gateway, never from the proxy" ;;
   esac
   # Every resolver registers with this email. Through a tunnel only, no
   # router asks for a certificate, so none is needed.
@@ -376,6 +389,22 @@ subnet_list() {
   printf '%s\n' "$1" | tr ',' '\n' | sed "/^\$/d; s/^/$2- /"
 }
 
+# allow_middleware ENTRYPOINT RANGES: mnt/dynamic/<entrypoint>-allow.yaml,
+# the allow list first on that entrypoint, by the connection's address:
+# the ranges (comma separated) and Traefik's loopback, for the hold's
+# probes (hold_middleware).
+allow_middleware() {
+  write_dynamic "$dir/mnt/dynamic/$1-allow.yaml" "# Written by 'devopsy deploy' and 'devopsy proxies': who may use the $1 entrypoint.
+http:
+  middlewares:
+    $1-allow:
+      ipAllowList:
+        sourceRange:
+          - 127.0.0.1/32
+$(subnet_list "$2" '          ')
+" || true
+}
+
 # Holding visitors through an app's stop, for the sites whose router names
 # hold@file (the hold plugin, plugins-local/.../hold): mnt/dynamic/hold.yaml.
 #
@@ -524,30 +553,14 @@ http:
   # so a proxy added or removed restarts nothing more than before.
   _ranges=
   [ "$_proxies" = false ] || [ ! -s "$dir/mnt/proxies/ranges" ] || _ranges=$(cat "$dir/mnt/proxies/ranges")
-  write_dynamic "$dir/mnt/dynamic/private-allow.yaml" "# Written by 'devopsy deploy' and 'devopsy proxies': who may use the private entrypoint.
-http:
-  middlewares:
-    private-allow:
-      ipAllowList:
-        sourceRange:
-          - 127.0.0.1/32
-$(subnet_list "$_ranges" '          ')
-" || true
+  allow_middleware private "$_ranges"
   _env="${_env}TRAEFIK_ENTRYPOINTS_PRIVATE_HTTP_MIDDLEWARES=$_privatemw
 "
 
   # The tunnel: once its network exists.
   _tunnel=false
   _subnet=$(tunnel_subnet) || exit 1
-  write_dynamic "$dir/mnt/dynamic/tunnel-allow.yaml" "# Written by 'devopsy deploy' and 'devopsy proxies': who may use the tunnel entrypoint.
-http:
-  middlewares:
-    tunnel-allow:
-      ipAllowList:
-        sourceRange:
-          - 127.0.0.1/32
-$(subnet_list "$_subnet" '          ')
-" || true
+  allow_middleware tunnel "$_subnet"
   if [ -n "$_subnet" ]; then
     _tunnel=true
     _plugin=true

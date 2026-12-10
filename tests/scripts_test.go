@@ -46,13 +46,13 @@ func TestCheckSettings(t *testing.T) {
 		{map[string]string{"PROXY_VET_READ_TIMEOUT": "0s"}, "PROXY_VET_READ_TIMEOUT must be a duration"},
 		{map[string]string{"PROXY_VET_READ_TIMEOUT": "600"}, "PROXY_VET_READ_TIMEOUT must be a duration"},
 		{map[string]string{"PROXY_PRIVATE_PORT": "10.0.0.2:8083"}, ""},
-		{map[string]string{"PROXY_PRIVATE_PORT": "[fd00::2]:8083"}, ""},
 		{map[string]string{"PROXY_PRIVATE_PORT": ""}, ""},
 		{map[string]string{"PROXY_PRIVATE_PORT": "8083"}, "PROXY_PRIVATE_PORT must name the private address"},
 		{map[string]string{"PROXY_PRIVATE_PORT": ":8083"}, "PROXY_PRIVATE_PORT must name the private address"},
 		{map[string]string{"PROXY_PRIVATE_PORT": "0.0.0.0:8083"}, "PROXY_PRIVATE_PORT must name the private address"},
-		{map[string]string{"PROXY_PRIVATE_PORT": "[::]:8083"}, "PROXY_PRIVATE_PORT must name the private address"},
-		{map[string]string{"PROXY_PRIVATE_PORT": ":::8083"}, "PROXY_PRIVATE_PORT must name the private address"},
+		{map[string]string{"PROXY_PRIVATE_PORT": "[::]:8083"}, "PROXY_PRIVATE_PORT must be on an IPv4 address"},
+		{map[string]string{"PROXY_PRIVATE_PORT": ":::8083"}, "PROXY_PRIVATE_PORT must be on an IPv4 address"},
+		{map[string]string{"PROXY_PRIVATE_PORT": "[fd00::2]:8083"}, "PROXY_PRIVATE_PORT must be on an IPv4 address"},
 	} {
 		out, err := h.shErr(dir, c.env, "devopsy check")
 		switch {

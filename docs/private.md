@@ -14,16 +14,26 @@ other server reaches, and nothing but Traefik itself gets in.
 
 ## Setting it up
 
-1. Publish it on this server's private address:
+1. Publish it on this server's private IPv4 address:
 
    ```sh
    devopsy @vm1-traefik --vars set --show PROXY_PRIVATE_PORT   # 10.0.0.2:8083
    devopsy @vm1-traefik --reload
    ```
 
-   `check` refuses a bare port, `0.0.0.0` and `::`, which would publish
-   plain HTTP on every address of the server: Docker's published ports
-   skip the host's firewall.
+   `check` refuses a bare port and `0.0.0.0`, which would publish plain
+   HTTP on every address of the server, since Docker's published ports
+   skip the host's firewall. It also refuses an IPv6 address: Traefik's
+   networks are IPv4 only, so Docker would pass the port through its
+   userland proxy, and every request would come from Docker's gateway
+   instead of the proxy.
+
+   The address must exist when Docker starts Traefik. If it does not,
+   Docker fails to start Traefik, and every site on the server is down
+   until it is started again. A provider's private network comes up with
+   the server. A WireGuard interface needs Docker ordered after it, for
+   example with a systemd drop-in for `docker.service` holding
+   `After=wg-quick@wg0.service` and `Wants=wg-quick@wg0.service`.
 
 2. Let the proxy in by its address, with the header it passes the
    visitor's IP in:
@@ -35,12 +45,13 @@ other server reaches, and nothing but Traefik itself gets in.
    A proxy that appends the visitor to `X-Forwarded-For` names that header
    instead ([Real client IPs](proxies.md)).
 
-Every router that names no entrypoint is on `private` as well, so every
-site answers the proxy with no change of its own. A site that names its
+Every router that names no entrypoint is on `private` as well, so a site
+answers the proxy with no change of its own, unless its router has a
+`tls.certresolver` or `tls=true` label. Either makes it a TLS router,
+which never matches plain HTTP, here as on the tunnel: such a site needs a
+second router, without TLS, on `private`. A site that names its
 entrypoints adds `private` to them, for example
-`traefik.http.routers.<name>.entrypoints=tunnel,private`. As on the
-tunnel, a router with a `tls.certresolver` or `tls=true` label is a TLS
-router, which never matches plain HTTP.
+`traefik.http.routers.<name>.entrypoints=tunnel,private`.
 
 `devopsy @vm1-traefik --status` shows the entrypoint's address once it is
 published past the loopback, and warns while no proxy may use it.
@@ -50,19 +61,25 @@ published past the loopback, and warns while no proxy may use it.
 Requests come in only from the ranges of the proxies `devopsy proxies`
 lists, judged by the connection's address, never a header, and from
 Traefik itself, for the hold's probes ([Stopped sites](hold.md)). Anything
-else gets a 403, a container on this server included. Adding or removing
-a proxy beside others changes who gets in without restarting Traefik.
+else gets a 403, a container on this server included. Every proxy listed
+gets in, including those added for `websecure`, such as Cloudflare's
+ranges, which cannot reach a private address.
 
-Every proxy listed gets in, including those added for `websecure`, such as
-Cloudflare's ranges, which cannot reach a private address.
+A proxy added or removed beside others changes who gets in without
+restarting Traefik, unless it names `X-Forwarded-For` or `X-Real-Ip`,
+whose ranges `websecure` trusts for forwarded headers, a static setting.
 
 From a proxy, the visitor's IP comes from the proxy's header, and the
 proxy's `X-Forwarded-Proto` is kept, so applications build `https://` URLs
-for visitors who came over HTTPS. Traefik keeps that header from the
-private ranges only (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`,
-`100.64.0.0/10` and `fc00::/7`): a proxy listed on another address gets
-in, but its `X-Forwarded-Proto` becomes `http`. A visitor's `Forwarded`
-header is removed, as on the other entrypoints.
+for visitors who came over HTTPS. A client's own `X-Forwarded-For` never
+passes through a proxy that names a header of its own, and a visitor's
+`Forwarded` header is removed, as on the other entrypoints.
+
+Traefik keeps forwarded headers on this entrypoint from the private ranges
+only: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and `100.64.0.0/10`.
+A proxy listed on another address gets in, but its `X-Forwarded-Proto`
+becomes `http`, and with `X-Forwarded-For` or `X-Real-Ip` as its header,
+its visitor's IP is lost too.
 
 ## In front of a tunneled server
 
@@ -72,7 +89,9 @@ tunnel's route then sends its hostnames to `http://origin.tunnel:8081`.
 Traefik answers to `origin` on the `tunnel` network as well as to
 `traefik`, so the same route works whether the connectors run here,
 straight to Traefik, or on the cache's server, where the cache takes the
-`origin` alias. The cache passes `CF-Connecting-IP` on, which is the
+`origin` alias. The cache holds the `proxy` role there, in Traefik's
+place: with both on one `tunnel` network, each would get some of the
+connectors' requests. The cache passes `CF-Connecting-IP` on, which is the
 header to add it with.
 
 `domains` still checks such a site through Cloudflare, as a tunneled one.

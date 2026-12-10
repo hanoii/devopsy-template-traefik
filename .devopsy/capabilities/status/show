@@ -73,14 +73,13 @@ fact info proxies "${names:-none}" "devopsy proxies"
 
 # The private entrypoint, once published past the host's loopback: only
 # the proxies may use it.
-private=${PROXY_PRIVATE_PORT:-127.0.0.1:8083}
-case ${private%:*} in
-  127.* | '[::1]') ;;
+case $(private_address) in
+  127.*) ;;
   *)
     if [ -n "$names" ]; then
-      fact info private "$private, for the proxies"
+      fact info private "$(private_port), for the proxies"
     else
-      fact warning private "$private, but no proxy may use it" "devopsy proxies add <name> <header> <range>"
+      fact warning private "$(private_port), but no proxy may use it" "devopsy proxies add <name> <header> <range>"
     fi
     ;;
 esac
