@@ -77,9 +77,11 @@ devopsy-template-traefik is the Traefik reverse proxy for a devopsy server, run 
   - one reading only, else reworded, never explained further;
   - no story (review rounds, what broke, measurements), which goes in the history.
 - A README says at a glance what the repository is and how to start; anything longer is a doc of its own in `docs/` that it links to: a README that piles up docs gets skimmed past.
-- READMEs and docs are written plainly, with no selling words, no bold lead-in on every bullet, no closing summary, no emoji and no "Note" asides: they read as generated and bury the facts.
 - Each fact has one home, and other docs link to it rather than repeat it: two copies drift apart.
-- A README or doc rewritten (for example reworded, split or moved) gets a fact review against the old text and a separate tone review, told nothing of the changes and reading only for prose that sounds generated: a rewording changes facts its author misses.
+- Text a user reads (for example an info line, an error, a warning, a hint, help, a README, a doc) follows `internals/prose.md`, read before writing or rewording any.
+- Text a user reads that a change writes or rewords is reviewed by an agent on Fable as a UX writer, given the text, where it shows, what its reader does next and `internals/prose.md`, told nothing of why it changed, and returned rewritten to those rules and the repository's own for its output, keeping every fact it gives and adding none but a fix for each reader its fixes leave out, which it names, as short as it can be while saying what the reader needs: its author reads it as clear and its users as generated.
+- The agent that asked for the review may still make small changes it is sure improve the text, and the change's summary says what it changed from the review.
+- A README or doc rewritten (for example reworded, split or moved) also gets a fact review against the old text: a rewording changes facts its author misses.
 
 ## Layout
 
