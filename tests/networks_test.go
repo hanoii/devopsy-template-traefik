@@ -161,8 +161,9 @@ func TestProjectIsolation(t *testing.T) {
 	}
 
 	h.sh(proxy, nil, "devopsy t api_access")
-	// The API, and the tunnel's entrypoint, which Cloudflare's rules guard.
-	for _, path := range []string{":8080/api/version", ":8081/"} {
+	// The API, the tunnel's entrypoint, which Cloudflare's rules guard, and
+	// the private one, a proxy in front's.
+	for _, path := range []string{":8080/api/version", ":8081/", ":8083/"} {
 		url := "http://" + h.address("traefik-traefik-1", "aa-iso_proxy") + path
 		if out, err := h.inside(web, "wget -S -q -T 3 -O /dev/null "+url+" 2>&1 || true"); err != nil || !strings.Contains(out, "403") {
 			t.Errorf("%s from a site: %v\n%s", path, err, out)

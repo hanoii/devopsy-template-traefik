@@ -26,7 +26,10 @@ Holding a site's visitors through its app's stop, rather than a 502 or a 404, fo
 ## The router gone
 
 - A site whose router is gone is held by a catch-all with a memory from the API: Traefik builds every middleware again on each dynamic configuration change, so the plugin's constructor is the event, and a catch-all instance reads `/api/http/routers` then and 0.25, 1 and 3 s later (one reader, a change starting them over).
-- The memory keeps the literal `Host()`s of the routers naming `hold@file`, with their entrypoints, since the errors path probes through one of them (a tunneled site has only `tunnel`).
+- The memory keeps the literal `Host()`s of the routers naming `hold@file`, with their entrypoints, since the errors path probes through one of them (a tunneled site has only `tunnel` and `private`).
+- The errors path probes through an entrypoint whose probe has the visitor's scheme, before the first one with a probe: a router middleware answering by scheme without the app (a redirect to https) reads as up through plain HTTP, and every default router is on `private`, whose copy sorts first in the API.
+- The memory leaves out a TLS router's plain HTTP entrypoints (those whose probe is `http`), since it never answers there, and a probe through one would meet the catch-all, down, while the site is up.
+- The memory keeps a Docker router's name, and for a router with one entrypoint named `<entrypoint>-<name>` also `<name>`: Traefik names so its copies of a router whose entrypoints have middlewares of their own, while the labels carry `<name>`, and Docker asked for the copies' names alone finds no container, so the host reads as removed and its hold ends at once.
 - The memory is a difference between reads (present before, absent now: gone), since the API shows a new configuration about when the constructor runs, sometimes a moment after.
 - A request for a host the last read had waits while those reads are due, up to 5 s (a host with only a path router pays it for its 404 right after a change).
 - Package-level state survives the rebuilds.

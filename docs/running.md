@@ -26,7 +26,7 @@ until one runs the connectors get a 403.
 ## Slow uploads
 
 Traefik gives a request `PROXY_READ_TIMEOUT` to arrive, its body included
-(60s unless set), on `websecure` and `tunnel`, and cuts a slower one. A
+(60s unless set), on `websecure`, `tunnel` and `private`, and cuts a slower one. A
 site whose uploads take longer, like a registry's image layers, raises its
 own router's read timeout rather than the server's:
 

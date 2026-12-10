@@ -48,11 +48,12 @@ import its base domain, so a change here can break them. Keep its
 interface, or change the sites with it:
 
 - `devopsy.role=proxy` and the `BASE_DOMAIN` export;
-- the `traefik` and `tunnel` networks, and the `traefik.docker.network`
+- the `traefik` and `tunnel` networks, the `traefik.tunnel` and
+  `origin.tunnel` names on the latter, and the `traefik.docker.network`
   label naming a project's own;
 - the `le-http01`, `le-dns01-selfhosted` and `le-dns01-cloudflare`
   resolvers;
-- the `web`, `websecure` and `tunnel` entrypoints.
+- the `web`, `websecure`, `tunnel` and `private` entrypoints.
 
 ## Setup
 
@@ -203,6 +204,8 @@ Projects that do not trust each other belong on separate servers.
 - [Domains](docs/domains.md): wildcard URLs and the `domains` report.
 - [Real client IPs behind proxies and CDNs](docs/proxies.md).
 - [Behind a Cloudflare Tunnel](docs/tunnel.md).
+- [A proxy in front on a private network](docs/private.md): a cache or a
+  load balancer on another server.
 - [Stopped sites](docs/hold.md): holding visitors through a site's stops.
 - [Project users' labels](docs/vet.md): what a project user's labels may
   set, custom domains and their records, what a refusal says, and setting

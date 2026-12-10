@@ -67,33 +67,135 @@ func TestHoldHostRegexp(t *testing.T) {
 	}
 }
 
-// A tunneled site's stop, its port closed and then its router gone: held
-// until the start. The probes come from Traefik's loopback, past the
-// entrypoint's allow list: refused, a 403 would read as the site being up.
-func TestHoldThroughTunnel(t *testing.T) {
+// A site's stop on a plain HTTP entrypoint, the tunnel's or the private
+// one a proxy in front uses, its port closed and then its router gone:
+// held until the start. The probes come from Traefik's loopback, past
+// each entrypoint's allow list: refused, a 403 would read as the site
+// being up. Its router is on both, as on a tunnel-only server, which
+// Traefik splits into tunnel-<name> and private-<name>: the hold still
+// finds the container carrying <name>, or the router gone would get the
+// removed site's 404.
+func TestHoldThroughTunnelAndPrivate(t *testing.T) {
 	h := traefik(t)
-	tunneled := []string{"routers.<name>.entrypoints=tunnel", "services.<name>.loadbalancer.server.port=80"}
-	h.site("tunclosing", "tunclosing.example.com", append(tunneled, hold...), closing[0], closing[1:]...)
-	h.site("tungone", "tungone.example.com", append(tunneled, hold...), closing[0], closing[1:]...)
+	h.front("front", "X-Front-Ip")
+	for _, ep := range []struct{ name, network, url string }{
+		{"tunnel", "tunnel", "http://traefik.tunnel:8081/"},
+		{"private", "traefik", "http://traefik:8083/"},
+	} {
+		labels := []string{"routers.<name>.entrypoints=tunnel,private", "services.<name>.loadbalancer.server.port=80"}
+		for _, c := range []struct {
+			name, stop string
+			gone       bool
+		}{
+			{ep.name + "closing", `docker kill -s TERM "$1" >/dev/null && sleep 0.5`, false},
+			{ep.name + "gone", `docker stop "$1" >/dev/null`, true},
+		} {
+			h.site(c.name, c.name+".example.com", append(labels, hold...), closing[0], closing[1:]...)
+			h.sh("/", nil, c.stop, c.name)
+			// Traefik drops a stopped site's router a moment later: until then a
+			// request goes to its address, unheld.
+			if c.gone {
+				h.unrouted(c.name + "@docker")
+			}
+			out := h.sh("/", nil, `
+				docker run --rm -q --network "$2" curlimages/curl:8.15.0 -s -o /dev/null --max-time 60 -H "Host: $1.example.com" \
+					-w '%{http_code} %{time_total} %{redirect_url}' "$3" >/tmp/through &
+				docker wait "$1" >/dev/null; sleep 4; docker start "$1" >/dev/null; wait; cat /tmp/through`, c.name, ep.network, ep.url)
+			if a := parseAnswer(out); a.Code != 307 || a.Time < 2 || !strings.Contains(a.Location, c.name+".example.com") {
+				t.Errorf("%s: %+v, want held until the start, then a 307 to the same URL", c.name, a)
+			}
+		}
+	}
+}
+
+// A site whose router has a TLS label of its own (tls=true, or the
+// tls.certresolver a site picks its resolver with) is held through its
+// 502 and let go once its app answers again, whether its router names
+// websecure or no entrypoint. Naming none, it is on private too, whose
+// plain HTTP a TLS router never answers: the hold never probes it there,
+// or the probe would meet the private catch-all, down, and the visitor
+// would get the page while the site is up.
+func TestHoldTLSRouter(t *testing.T) {
+	h := traefik(t)
+	for _, c := range []struct {
+		name   string
+		labels []string
+	}{
+		{"tlsnamed", []string{"routers.<name>.entrypoints=websecure"}},
+		{"tlsdefault", nil},
+	} {
+		labels := append([]string{"routers.<name>.tls=true", "services.<name>.loadbalancer.server.port=80"}, c.labels...)
+		h.site(c.name, c.name+".example.com", append(labels, hold...), closing[0], closing[1:]...)
+		out := h.sh("/", nil, `docker kill -s TERM "$1" >/dev/null && sleep 0.5
+			curl -sk -o /dev/null --max-time 40 --resolve "$1.example.com:443:127.0.0.1" -w '%{http_code} %{time_total} %{redirect_url}' "https://$1.example.com/" >"/tmp/$1" &
+			docker wait "$1" >/dev/null && docker start "$1" >/dev/null && wait; cat "/tmp/$1"`, c.name)
+		if a := parseAnswer(out); a.Code != 307 || a.Location != "https://"+c.name+".example.com/" || a.Time < 2 {
+			t.Errorf("%s: %+v, want held until the start, then a 307 to the same URL", c.name, a)
+		}
+	}
+}
+
+// A site whose router answers plain HTTP without its app, as a
+// redirectscheme middleware does, is held through its 502 on websecure
+// all the same, whether its router names web and websecure or no
+// entrypoint. Naming none, it is on private too, and its copies sort
+// private-<name> first, so the errors path probes through private: plain
+// HTTP from Traefik's loopback, X-Forwarded-Proto http, which the
+// redirect answers at once, the app down, and the visitor is let go
+// before the site is back.
+//
+// Fails today, the second case (review round 2): the errors path picks
+// the first of the host's entrypoints by router name, never the one the
+// visitor came on.
+func TestHoldRedirectScheme(t *testing.T) {
+	h := traefik(t)
+	for _, c := range []struct {
+		name   string
+		labels []string
+	}{
+		{"redirnamed", []string{"routers.<name>.entrypoints=web,websecure"}},
+		{"redirdefault", nil},
+	} {
+		labels := append([]string{"middlewares.<name>-https.redirectscheme.scheme=https", "routers.<name>.middlewares=hold@file,<name>-https",
+			"services.<name>.loadbalancer.server.port=80"}, c.labels...)
+		h.site(c.name, c.name+".example.com", labels, closing[0], closing[1:]...)
+		out := h.sh("/", nil, `docker kill -s TERM "$1" >/dev/null && sleep 0.5
+			curl -sk -o /dev/null --max-time 40 --resolve "$1.example.com:443:127.0.0.1" -w '%{http_code} %{time_total} %{redirect_url}' "https://$1.example.com/" >"/tmp/$1" &
+			docker wait "$1" >/dev/null && docker start "$1" >/dev/null && wait; cat "/tmp/$1"`, c.name)
+		if a := parseAnswer(out); a.Code != 307 || a.Location != "https://"+c.name+".example.com/" || a.Time < 2 {
+			t.Errorf("%s: %+v, want held until the start, then a 307 to the same URL", c.name, a)
+		}
+	}
+}
+
+// A visitor who came to the proxy in front over HTTPS (its
+// X-Forwarded-Proto, which private keeps) is sent back, once the site
+// answers again, to the https URL it asked for, whether the hold caught
+// its port closed (the errors middleware) or its router gone (the
+// catch-all): a 307 to http:// sends a POST's body in the clear to the
+// proxy, whose redirect to https then makes it a GET.
+func TestHoldPrivateKeepsScheme(t *testing.T) {
+	h := traefik(t)
+	h.front("front", "X-Front-Ip")
 	for _, c := range []struct {
 		name, stop string
 		gone       bool
 	}{
-		{"tunclosing", `docker kill -s TERM "$1" >/dev/null && sleep 0.5`, false},
-		{"tungone", `docker stop "$1" >/dev/null`, true},
+		{"schemeclosing", `docker kill -s TERM "$1" >/dev/null && sleep 0.5`, false},
+		{"schemegone", `docker stop "$1" >/dev/null`, true},
 	} {
+		h.site(c.name, c.name+".example.com", append([]string{"services.<name>.loadbalancer.server.port=80"}, hold...), closing[0], closing[1:]...)
 		h.sh("/", nil, c.stop, c.name)
-		// Traefik drops a stopped site's router a moment later: until then a
-		// request goes to its address, unheld.
 		if c.gone {
 			h.unrouted(c.name + "@docker")
 		}
 		out := h.sh("/", nil, `
-			docker run --rm -q --network tunnel curlimages/curl:8.15.0 -s -o /dev/null --max-time 60 -H "Host: $1.example.com" \
-				-w '%{http_code} %{time_total} %{redirect_url}' http://traefik.tunnel:8081/ >/tmp/through &
-			docker wait "$1" >/dev/null; sleep 4; docker start "$1" >/dev/null; wait; cat /tmp/through`, c.name)
-		if a := parseAnswer(out); a.Code != 307 || a.Time < 2 || !strings.Contains(a.Location, c.name+".example.com") {
-			t.Errorf("%s: %+v, want held until the start, then a 307 to the same URL", c.name, a)
+			docker run --rm -q --network traefik curlimages/curl:8.15.0 -s -o /dev/null --max-time 60 -H "Host: $1.example.com" \
+				-H 'X-Forwarded-Proto: https' -H 'X-Front-Ip: 192.0.2.80' \
+				-w '%{http_code} %{time_total} %{redirect_url}' http://traefik:8083/ >/tmp/scheme &
+			docker wait "$1" >/dev/null; sleep 4; docker start "$1" >/dev/null; wait; cat /tmp/scheme`, c.name)
+		if a := parseAnswer(out); a.Code != 307 || a.Time < 2 || a.Location != "https://"+c.name+".example.com/" {
+			t.Errorf("%s: %+v, want held until the start, then a 307 to https://%s.example.com/", c.name, a, c.name)
 		}
 	}
 }
@@ -113,6 +215,11 @@ func TestHoldNot(t *testing.T) {
 	h.sh("/", nil, "docker stop plain stopped >/dev/null")
 	h.unrouted("plain@docker")
 	h.unrouted("stopped@docker")
+	// The hold answers X-Devopsy-Hold: no at once, from its own reads of
+	// the routers, which may come a moment after the API's change.
+	h.waitFor("the hold's read of stopped's router gone", func() bool {
+		return h.request("https://stopped.example.com/", "-H", "X-Devopsy-Hold: no").Code == 503
+	})
 
 	for _, c := range []struct {
 		name  string

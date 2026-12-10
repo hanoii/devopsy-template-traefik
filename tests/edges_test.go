@@ -31,7 +31,8 @@ func header(echo, name string) string {
 // IP from CF-Connecting-IP and its X-Forwarded-Proto. Any other network
 // is refused, a host with no router too, so nothing there gets round
 // Cloudflare's rules. A visitor's Forwarded never reaches a site, on the
-// tunnel or on websecure.
+// tunnel or on websecure. The connectors reach Traefik as traefik.tunnel
+// and as origin.tunnel.
 func TestTunnelTrust(t *testing.T) {
 	h := traefik(t)
 	h.site("tun", "tun.example.com", []string{"routers.<name>.entrypoints=tunnel"}, "")
@@ -42,6 +43,9 @@ func TestTunnelTrust(t *testing.T) {
 	echo := h.from("tunnel", visitor...)
 	if header(echo, "X-Real-Ip") != "192.0.2.44" || header(echo, "X-Forwarded-Proto") != "https" || header(echo, "Forwarded") != "" {
 		t.Errorf("through the tunnel:\n%s", echo)
+	}
+	if echo := h.from("tunnel", "-H", "Host: tun.example.com", "http://origin.tunnel:8081/"); !strings.Contains(echo, "Host: tun.example.com") {
+		t.Errorf("through the tunnel as origin.tunnel:\n%s", echo)
 	}
 	for _, name := range []string{"tun.example.com", "nothing.example.com"} {
 		if out := h.from("traefik", "-o", "/dev/null", "-w", "%{http_code}", "-H", "Host: "+name, "http://traefik:8081/"); out != "403" {
@@ -59,6 +63,185 @@ func TestTunnelTrust(t *testing.T) {
 	}
 	if out, err := h.shErr("/", nil, `curl -sf http://127.0.0.1:8080/api/http/routers/tunnel-direct@docker`); err == nil {
 		t.Errorf("direct is on the tunnel: %s", out)
+	}
+}
+
+// The private entrypoint takes a proxy in front on another server: only
+// the ranges of `devopsy proxies` and Traefik's loopback get in, by the
+// connection's address, so neither a site's container nor the host, as
+// published by default, can use it. From a proxy, the visitor's IP comes
+// from its header and its X-Forwarded-Proto is kept, the entrypoint being
+// plain HTTP; a visitor's Forwarded never reaches the site, nor, from a
+// proxy naming a header of its own, a client's X-Forwarded-For. Every
+// router naming no entrypoint is on it, one naming its own is not. A
+// proxy removed is refused again, with no restart of its own.
+func TestPrivate(t *testing.T) {
+	h := traefik(t)
+	h.site("priv", "priv.example.com", nil, "")
+	h.site("secureonly", "secureonly.example.com", []string{"routers.<name>.entrypoints=websecure"}, "")
+	code := func(network, host string) string {
+		return h.from(network, "-o", "/dev/null", "-w", "%{http_code}", "-H", "Host: "+host, "http://traefik:8083/")
+	}
+	if c := code("traefik", "priv.example.com"); c != "403" {
+		t.Errorf("with no proxy: %s, want 403", c)
+	}
+	if c := h.sh("/", nil, `curl -s -o /dev/null -w '%{http_code}' -H 'Host: priv.example.com' http://127.0.0.1:8083/`); c != "403" {
+		t.Errorf("from the host, through the default loopback publish: %s, want 403", c)
+	}
+
+	h.front("front", "CF-Connecting-IP")
+	h.routed("priv@docker")
+
+	echo := h.from("traefik", "-H", "Host: priv.example.com", "-H", "CF-Connecting-IP: 192.0.2.77", "-H", "X-Forwarded-Proto: https",
+		"-H", "X-Forwarded-Host: evil.example.com", "-H", "Forwarded: host=evil.example.com;proto=http", "http://traefik:8083/")
+	if header(echo, "X-Real-Ip") != "192.0.2.77" || header(echo, "X-Forwarded-For") != "192.0.2.77" || header(echo, "X-Forwarded-Proto") != "https" ||
+		header(echo, "X-Forwarded-Host") != "priv.example.com" || header(echo, "Forwarded") != "" {
+		t.Errorf("from the proxy:\n%s", echo)
+	}
+	echo = h.from("traefik", "-H", "Host: priv.example.com", "-H", "X-Forwarded-For: 192.0.2.66", "http://traefik:8083/")
+	if strings.Contains(header(echo, "X-Forwarded-For"), "192.0.2.66") {
+		t.Errorf("from the proxy without its header, a client's X-Forwarded-For passed on:\n%s", echo)
+	}
+	if c := code("tunnel", "priv.example.com"); c != "403" {
+		t.Errorf("from outside the proxy's range: %s, want 403", c)
+	}
+	if c := code("traefik", "secureonly.example.com"); c != "404" {
+		t.Errorf("a router naming websecure alone: %s, want 404", c)
+	}
+
+	started := h.sh(proxy, nil, `docker inspect -f '{{.State.StartedAt}}' "$(devopsy ps -q traefik)"`)
+	h.sh(proxy, nil, `devopsy proxies add front2 X-Front-Ip 198.51.100.0/24`)
+	t.Cleanup(func() {
+		_, _ = h.shErr(proxy, nil, "devopsy proxies | grep -q '^front2[[:space:]]' && devopsy proxies remove front2")
+	})
+	h.sh(proxy, nil, "devopsy proxies remove front")
+	h.waitFor("the proxy removed refused", func() bool { return code("traefik", "priv.example.com") == "403" })
+	if now := h.sh(proxy, nil, `docker inspect -f '{{.State.StartedAt}}' "$(devopsy ps -q traefik)"`); now != started {
+		t.Error("a proxy added or removed beside another restarted Traefik")
+	}
+	h.sh(proxy, nil, "devopsy proxies remove front2")
+}
+
+// On private, a proxy naming X-Real-Ip or X-Forwarded-For gives its
+// visitor, Traefik keeping both headers from the private ranges: the
+// app gets that visitor alone, never what a client put before it.
+func TestPrivateForwardedForAndRealIP(t *testing.T) {
+	h := traefik(t)
+	h.site("privip", "privip.example.com", nil, "")
+	for _, c := range []struct {
+		header  string
+		request []string
+	}{
+		{"X-Real-Ip", []string{"-H", "X-Real-Ip: 192.0.2.81", "-H", "X-Forwarded-For: 6.6.6.6"}},
+		{"X-Forwarded-For", []string{"-H", "X-Forwarded-For: 6.6.6.6, 192.0.2.81", "-H", "X-Real-Ip: 6.6.6.6"}},
+	} {
+		h.front("front", c.header)
+		h.routed("privip@docker")
+		var echo string
+		h.waitFor("the proxy let in", func() bool {
+			echo = h.from("traefik", append(c.request, "-H", "Host: privip.example.com", "http://traefik:8083/")...)
+			return strings.Contains(echo, "Host: privip.example.com")
+		})
+		if header(echo, "X-Real-Ip") != "192.0.2.81" || header(echo, "X-Forwarded-For") != "192.0.2.81" {
+			t.Errorf("a proxy naming %s:\n%s", c.header, echo)
+		}
+		h.sh(proxy, nil, "devopsy proxies remove front")
+	}
+}
+
+// A site with a TLS label needs a second router, without TLS, on private
+// (docs/private.md), named <name>-private: private-<name> is the name
+// Traefik gives its copy of the TLS router there, and Traefik keeps
+// either one from a build to the next.
+func TestPrivateSecondRouter(t *testing.T) {
+	h := traefik(t)
+	h.front("front", "X-Front-Ip")
+	h.site("second", "second.example.com", []string{
+		"routers.<name>.tls=true",
+		"routers.<name>-private.rule=Host(`second.example.com`)",
+		"routers.<name>-private.entrypoints=private",
+	}, "")
+	builds(t, h, "second-private", "second.example.com")
+}
+
+// builds: hostname answers a proxy on private through router, each time
+// Traefik builds its routers, which a site added makes it do.
+func builds(t *testing.T, h host, router, hostname string) {
+	t.Helper()
+	for i, other := range []string{"", "b", "c", "d", "e"} {
+		if other != "" {
+			h.site(router+other, router+other+".example.com", nil, "")
+		}
+		code := h.from("traefik", "-o", "/dev/null", "-w", "%{http_code}", "-H", "Host: "+hostname, "http://traefik:8083/")
+		if code != "200" {
+			t.Errorf("build %d: %s on private through %s, want 200", i, code, router)
+		}
+	}
+}
+
+// devopsy proxies add warns of a range sharing addresses with one of
+// Docker's networks or pools, whose containers would be the proxy, and
+// adds it all the same; a range outside them gets no warning.
+func TestProxiesDockerOverlap(t *testing.T) {
+	h := traefik(t)
+	subnet := strings.TrimSpace(h.sh("/", nil, `docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}' traefik`))
+	t.Cleanup(func() {
+		_, _ = h.shErr(proxy, nil, "for p in inside outside; do devopsy proxies | grep -q \"^$p[[:space:]]\" && devopsy proxies remove $p; done")
+	})
+	out := h.sh(proxy, nil, `devopsy proxies add inside X-Front-Ip "$1" 2>&1`, subnet)
+	if !strings.Contains(out, "the range "+subnet+" of inside shares addresses with Docker's") {
+		t.Errorf("a range of Docker's: no warning\n%s", out)
+	}
+	out = h.sh(proxy, nil, `devopsy proxies add outside X-Front-Ip 198.51.100.7/32 2001:db8::/32 2>&1`)
+	if strings.Contains(out, "shares addresses") {
+		t.Errorf("a range outside Docker's warned\n%s", out)
+	}
+	if list := h.sh(proxy, nil, "devopsy proxies"); !strings.Contains(list, "inside") || !strings.Contains(list, "outside") {
+		t.Errorf("both added:\n%s", list)
+	}
+}
+
+// PROXY_PRIVATE_PORT on an address of the server's own: a proxy listed by
+// its range gets in through Docker's published port, which keeps its
+// address (a 404 for a host with no router, not the allow list's 403).
+// The address is on the host's lo, and the request is sent from it. check
+// and --status warn while the address is not on the server, and while
+// net.ipv4.ip_nonlocal_bind is off, without which Traefik fails to start
+// at boot when the address comes up after Docker.
+func TestPrivatePublished(t *testing.T) {
+	h, dir := project(t, "privpub", map[string]string{"PROXY_PRIVATE_PORT": "10.99.0.2:8083"})
+	root := func(args ...string) {
+		t.Helper()
+		if out, err := docker(append([]string{"exec", h.name}, args...)...); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+	}
+	missing, nonlocal := "10.99.0.2 is not on this server", "net.ipv4.ip_nonlocal_bind is off"
+	said := func(want ...string) {
+		t.Helper()
+		out, err := h.shErr(dir, nil, "devopsy check 2>&1")
+		status, _ := h.shErr(dir, nil, "devopsy --status 2>&1")
+		for _, w := range []string{missing, nonlocal} {
+			if err != nil || strings.Contains(out, w) != contains(want, w) || strings.Contains(status, w) != contains(want, w) {
+				t.Errorf("want %q said %v: %v\ncheck:\n%s\nstatus:\n%s", w, contains(want, w), err, out, status)
+			}
+		}
+	}
+	root("sysctl", "-qw", "net.ipv4.ip_nonlocal_bind=0")
+	said(missing, nonlocal)
+	root("ip", "addr", "add", "10.99.0.2/32", "dev", "lo")
+	t.Cleanup(func() { _, _ = docker("exec", h.name, "ip", "addr", "del", "10.99.0.2/32", "dev", "lo") })
+	said(nonlocal)
+	root("sysctl", "-qw", "net.ipv4.ip_nonlocal_bind=1")
+	said()
+	h.sh(dir, nil, "devopsy deploy")
+	h.sh(dir, nil, `devopsy proxies add front X-Front-Ip 10.99.0.0/24`)
+	code := h.sh("/", nil, `for i in $(seq 40); do
+			c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -H 'Host: nothing.example.com' http://10.99.0.2:8083/) && [ "$c" != 000 ] && break
+			sleep 0.25
+		done; echo "$c"`)
+	if strings.TrimSpace(code) != "404" {
+		t.Errorf("from the proxy's range: %s, want 404 (in, no router)", code)
 	}
 }
 
@@ -151,17 +334,16 @@ func TestReach(t *testing.T) {
 }
 
 // PROXY_TUNNEL_ONLY: a router naming no entrypoint is on the tunnel's
-// only, never on web or websecure. A Traefik of its own on the scripts
-// host, taken down after.
+// and the private one, never on web or websecure. A Traefik of its own on
+// the scripts host, taken down after.
 func TestTunnelOnly(t *testing.T) {
 	h, dir := project(t, "tunnelonly", map[string]string{"PROXY_TUNNEL_ONLY": "true"})
 	h.sh(dir, nil, "devopsy deploy")
 	h.sh("/", nil, "docker run -d --name only --network traefik -l traefik.enable=true -l 'traefik.http.routers.only.rule=Host(`only.example.com`)' traefik/whoami:v1.11 >/dev/null")
 	t.Cleanup(func() { _, _ = h.shErr("/", nil, "docker rm -f only") })
-	out := h.sh("/", nil, `for i in $(seq 120); do curl -sf http://127.0.0.1:8080/api/http/routers/only@docker && exit; sleep 0.25; done; exit 1`)
-	var r struct{ EntryPoints []string }
-	if err := json.Unmarshal([]byte(out), &r); err != nil || strings.Join(r.EntryPoints, ",") != "tunnel" {
-		t.Errorf("only's router: %v %s", err, out)
+	h.routed("only@docker")
+	if eps := h.entrypoints("only@docker"); strings.Join(eps, ",") != "private,tunnel" {
+		t.Errorf("only's routers: %v", eps)
 	}
 	if code := h.sh("/", nil, `curl -sk -o /dev/null -w '%{http_code}' --resolve only.example.com:443:127.0.0.1 https://only.example.com/`); code != "404" {
 		t.Errorf("on websecure: %s", code)
@@ -382,4 +564,14 @@ func TestBehindAProxy(t *testing.T) {
 	if after := h.sh("/", nil, "docker inspect -f '{{.Id}}' traefik-traefik-1"); after != before {
 		t.Errorf("a deploy behind the proxy recreated Traefik")
 	}
+}
+
+// contains: list has s.
+func contains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
 }

@@ -8,6 +8,7 @@
 - No regex in `lib/vet.jq`: Oniguruma's `^` and `$` may match at a line break.
 - Take only the keys and value shapes the site templates write (docs/vet.md lists them), every other `traefik.*` key refused.
 - Name routers, services and middlewares `<compose name>_<word>`, never bare: `_` is in no devopsy name and in no name Traefik makes up (`<service>-<project>`, normalised), so a project's name can be neither another project's nor one Traefik made up for a deploy user's container, and same-named services merge their servers.
+- Refuse a compose name starting with a site entrypoint's name and `-`: Traefik names its copy of router `<name>` on an entrypoint `<entrypoint>-<name>`, and keeps one of two same-named routers, so project `private-shop`'s routers would knock project `shop`'s off `private`.
 - Take the compose name from the file's `name`, never from `COMPOSE_PROJECT_NAME` or the door's project: labels rendered under another name are refused.
 - Keep of the file on disk only what `lib/vet.jq` reads (its name, services' labels, networks' names and `external`), cut as `lib/vet` reads it: a vet the door kills outright leaves its temporary directory, and the file holds the project's environment.
 - Read a label key as Traefik's when it starts with `traefik.` once ASCII is lowercased and U+212A, U+0130 and U+017F are `k`, `i` and `s` (`traefikkey`), refuse such a key holding a control character or a byte that is not ASCII, and ignore every other key, a container's included: Go folds those three into ASCII letters (the door's `strings.ToLower`, Traefik's `strings.EqualFold`), which jq's `ascii_downcase` does not, and a key of no such prefix is no label Traefik reads.
@@ -53,7 +54,7 @@
 - Resolve the vet's directory once (`cd -P`) and read `mnt/vet/` beside it: one run reads one release's program and settings, and a rollback of Traefik rolls the vet back.
 - Read the server's settings from `mnt/vet/`, which `vet_settings` writes at each `deploy`, never from `.env`: `.env` may hold a change not yet deployed.
 - Keep `site_entrypoints` and `resolvers` (`lib/common.sh`, `check_settings`'s too) to what `compose.yaml` defines for sites (`TestVetSettings`): a router naming one Traefik lacks gets nothing, which Traefik only logs.
-- Give the vet `tunnel` alone as the site entrypoints on a server whose sites are all tunneled (`PROXY_TUNNEL_ONLY=true`, `vet_settings`): a project user's router naming `web` or `websecure` there would open its site on the server's own ports.
+- Give the vet `tunnel` and `private` alone as the site entrypoints on a server whose sites are all tunneled (`PROXY_TUNNEL_ONLY=true`, `vet_settings`): a project user's router naming `web` or `websecure` there would open its site on the server's own ports.
 
 ## Its messages
 

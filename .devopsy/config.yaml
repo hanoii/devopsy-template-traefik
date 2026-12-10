@@ -3,6 +3,7 @@
 # alias in the user-level ~/.config/devopsy/config.yaml (README.md, Setup).
 project: traefik
 secrets: [PROXY_CLOUDFLARE_DNS_API_TOKEN]
+public: [PROXY_PRIVATE_PORT]     # an address, not a secret: its name only looks like one
 defaults:
   mode: image                    # only .devopsy/: nothing to build
   release:

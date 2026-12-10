@@ -38,8 +38,10 @@ read from the network the first start created.
 `setup`'s fifth answer, "Through a Cloudflare Tunnel", sets everything,
 then prints the Cloudflare steps with the values filled in. It sets:
 
-- `PROXY_TUNNEL_ONLY=true`, so routers that name no entrypoint attach only
-  to the tunnel entrypoint;
+- `PROXY_TUNNEL_ONLY=true`, so routers that name no entrypoint attach to
+  the tunnel entrypoint and to `private`, which only a proxy in front of
+  the server uses ([A proxy in front on a private
+  network](private.md)), never to `web` and `websecure`;
 - `PROXY_HTTP_PORT=127.0.0.1:80` and `PROXY_HTTPS_PORT=127.0.0.1:443`, so
   nothing answers on the server's public address;
 - `PROXY_WILDCARD_CERTRESOLVER=none`, since TLS ends at Cloudflare's edge
@@ -66,7 +68,9 @@ In the Cloudflare account that holds the zone:
 
 2. Add a published application route from `*.example.com` to
    `http://traefik.tunnel:8081`, type HTTP. A site's own domain gets a
-   route of its own.
+   route of its own. Traefik answers to `http://origin.tunnel:8081` too,
+   the route to use when a cache on another server may take the tunnel's
+   requests ([In front of a tunneled server](private.md#in-front-of-a-tunneled-server)).
 3. The route creates the DNS record, `*.example.com` as a proxied CNAME
    to `<tunnel id>.cfargotunnel.com`, but only when the name has no record
    yet. Remove any older record (an A record to the server) first.
@@ -138,8 +142,8 @@ redirects to HTTPS, and 443 answers 404.
 
 ## What `domains` reports
 
-For a host whose routers are only on the tunnel entrypoint, `domains`
-checks through Cloudflare and looks for no certificate on the server. It
+For a host whose routers are only on the tunnel entrypoint, or on it and
+`private`, `domains` checks through Cloudflare and looks for no certificate on the server. It
 shows the host's DNS (proxied), the request through the tunnel with its
 status, and Cloudflare's error code when there is one. A 1033 means that
 no connector of the record's tunnel is up, or, when this server's

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -89,7 +90,9 @@ func (h host) waitFor(what string, cond func() bool) {
 }
 
 // routed waits for router to be in Traefik's API (it reads the
-// containers a moment after they start).
+// containers a moment after they start), or one of the copies Traefik
+// makes of it per entrypoint, <entrypoint>-<router>, when its entrypoints
+// have middlewares of their own.
 func (h host) routed(router string) {
 	h.t.Helper()
 	h.waitFor("router "+router+" in Traefik's API", func() bool {
@@ -101,7 +104,7 @@ func (h host) routed(router string) {
 			return false
 		}
 		for _, r := range routers {
-			if r.Name == router {
+			if named(r.Name, router) {
 				return true
 			}
 		}
@@ -109,12 +112,66 @@ func (h host) routed(router string) {
 	})
 }
 
-// unrouted waits for router to leave Traefik's API (a container stopped).
+// front adds a proxy for the traefik network's subnet, so a container
+// there is the proxy in front, and removes it when the test ends.
+func (h host) front(name, header string) {
+	h.t.Helper()
+	subnet := strings.TrimSpace(h.sh("/", nil, `docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}' traefik`))
+	h.sh(proxy, nil, `devopsy proxies add "$1" "$2" "$3"`, name, header, subnet)
+	h.t.Cleanup(func() {
+		_, _ = h.shErr(proxy, nil, `devopsy proxies | grep -q "^$1[[:space:]]" && devopsy proxies remove "$1"`, name)
+	})
+}
+
+// named: name is Traefik's for router, or for one of its copies per
+// entrypoint, <entrypoint>-<router>, which Traefik makes when the router's
+// entrypoints have middlewares of their own.
+func named(name, router string) bool {
+	for _, ep := range []string{"", "web-", "websecure-", "tunnel-", "private-"} {
+		if name == ep+router {
+			return true
+		}
+	}
+	return false
+}
+
+// entrypoints: those of router and of its copies per entrypoint (routed),
+// sorted.
+func (h host) entrypoints(router string) []string {
+	h.t.Helper()
+	var routers []struct {
+		Name        string
+		EntryPoints []string
+	}
+	if err := json.Unmarshal([]byte(h.api("/api/http/routers?per_page=1000")), &routers); err != nil {
+		h.t.Fatal(err)
+	}
+	var eps []string
+	for _, r := range routers {
+		if named(r.Name, router) {
+			eps = append(eps, r.EntryPoints...)
+		}
+	}
+	sort.Strings(eps)
+	return eps
+}
+
+// unrouted waits for router and its copies per entrypoint (routed) to
+// leave Traefik's API (a container stopped).
 func (h host) unrouted(router string) {
 	h.t.Helper()
 	h.waitFor("router "+router+" out of Traefik's API", func() bool {
-		out, err := h.shErr("/", nil, `curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080/api/http/routers/$1"`, router)
-		return err == nil && out == "404"
+		out, err := h.shErr("/", nil, `curl -sf "http://127.0.0.1:8080/api/http/routers?per_page=1000"`)
+		var routers []struct{ Name string }
+		if err != nil || json.Unmarshal([]byte(out), &routers) != nil {
+			return false
+		}
+		for _, r := range routers {
+			if named(r.Name, router) {
+				return false
+			}
+		}
+		return true
 	})
 }
 
@@ -255,6 +312,8 @@ func TestFacts(t *testing.T) {
 	h := traefik(t)
 	h.site("facts-http", "facts-http.example.com", nil, "")
 	h.site("facts-tunnel", "facts-tunnel.example.com", []string{"routers.<name>.entrypoints=tunnel"}, "")
+	// A proxy in front uses the private entrypoint: still only through the tunnel.
+	h.site("facts-both", "facts-both.example.com", []string{"routers.<name>.entrypoints=tunnel,private"}, "")
 	// A stray quote in a rule once broke the document for the whole server.
 	h.site("facts-quote", `facts-"quote.example.com`, nil, "")
 	h.sh(proxy, nil, `touch .devopsy/mnt/dynamic/devopsy-retry-facts-http.example.com.yaml`)
@@ -281,6 +340,7 @@ func TestFacts(t *testing.T) {
 	for host, want := range map[string]string{
 		"facts-http.example.com":   "routed le-http01 http",
 		"facts-tunnel.example.com": "routed  tunnel",
+		"facts-both.example.com":   "routed  tunnel",
 		`facts-"quote.example.com`: "routed le-http01 http",
 	} {
 		i, ok := byHost[host]

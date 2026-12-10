@@ -71,6 +71,20 @@ if [ -f "$dir/mnt/proxies/proxies.conf" ]; then
 fi
 fact info proxies "${names:-none}" "devopsy proxies"
 
+# The private entrypoint, once published past the host's loopback: only
+# the proxies may use it.
+case $(private_address) in
+  127.*) ;;
+  *)
+    if [ -n "$names" ]; then
+      fact info private "$(private_port), for the proxies"
+    else
+      fact warning private "$(private_port), but no proxy may use it" "devopsy proxies add <name> <header> <range>"
+    fi
+    private_problems | while IFS= read -r line; do fact warning private "$line"; done
+    ;;
+esac
+
 if [ -s "$forget_list" ]; then
   fact info forget "queued for the next deploy or restart: $(sort -u "$forget_list" | paste -sd ' ' -)" "devopsy forget"
 fi

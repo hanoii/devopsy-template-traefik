@@ -262,6 +262,13 @@ func TestVetLabels(t *testing.T) {
 		}
 		add(fmt.Sprintf("name %v", name), f, want)
 	}
+	// A name starting with an entrypoint's, the names Traefik gives its
+	// copies of another project's routers on it.
+	for _, c := range []struct{ name, ep string }{{"web-shop", "web"}, {"websecure-shop", "websecure"}, {"tunnel-shop-prod", "tunnel"}} {
+		f := base(nil)
+		f["name"] = c.name
+		add("name "+c.name, f, fmt.Sprintf("this compose file's name, %s, is not one this server takes", c.name))
+	}
 
 	// Every case one start of lib/vet's (runVetCases), the project shop
 	// with its own line in the live users, no DNS record anywhere; what it
@@ -310,8 +317,8 @@ func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) 
 
 // The vet's settings in mnt/vet/, as deploy writes them (vet_settings):
 // the entrypoints and resolvers a project may name are the ones
-// compose.yaml defines for sites, tunnel alone on a server whose sites are
-// all tunneled (PROXY_TUNNEL_ONLY), the curl image compose.yaml's, the
+// compose.yaml defines for sites, tunnel and private alone on a server whose
+// sites are all tunneled (PROXY_TUNNEL_ONLY), the curl image compose.yaml's, the
 // environment's uid, the base domain, the cap on custom domains and the
 // one on a router's read timeout, in seconds.
 func TestVetSettings(t *testing.T) {
@@ -342,7 +349,7 @@ func TestVetSettings(t *testing.T) {
 	}{
 		{nil, "\n", "20\n", "600\n", defined("ENTRYPOINTS")},
 		{map[string]string{"PROXY_BASE_DOMAIN": "vm1.example.com", "PROXY_VET_HOSTS": "7", "PROXY_VET_READ_TIMEOUT": "15m"}, "vm1.example.com\n", "7\n", "900\n", defined("ENTRYPOINTS")},
-		{map[string]string{"PROXY_TUNNEL_ONLY": "true", "PROXY_BASE_DOMAIN": "vm1.example.com", "PROXY_VET_READ_TIMEOUT": "2h"}, "vm1.example.com\n", "20\n", "7200\n", "tunnel\n"},
+		{map[string]string{"PROXY_TUNNEL_ONLY": "true", "PROXY_BASE_DOMAIN": "vm1.example.com", "PROXY_VET_READ_TIMEOUT": "2h"}, "vm1.example.com\n", "20\n", "7200\n", "tunnel\nprivate\n"},
 	} {
 		h.sh(dir, c.env, `devopsy t vet_settings`)
 		for file, want := range map[string]string{
@@ -354,13 +361,13 @@ func TestVetSettings(t *testing.T) {
 			}
 		}
 	}
-	// The tunnel the one entrypoint left: a router naming another is told to use it.
+	// The tunnel and the private entrypoint left: a router naming another is told to use them.
 	whoami, err := os.ReadFile(filepath.Join("testdata", "vet", "whoami-base.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	door := map[string]string{"DEVOPSY_DOOR_PROJECT": "shop", "DEVOPSY_DOOR_JOINABLE": "traefik", "DEVOPSY_DOOR_PROJECT_ID": "5f3a9c1e7d2b4a60"}
-	if _, said, code := h.run(dir, door, string(whoami), ".devopsy/lib/vet"); code != 1 || !strings.Contains(said, "this server has no entrypoint websecure for a project") || !strings.Contains(said, "use tunnel\n") {
+	if _, said, code := h.run(dir, door, string(whoami), ".devopsy/lib/vet"); code != 1 || !strings.Contains(said, "this server has no entrypoint websecure for a project") || !strings.Contains(said, "use one or more of: tunnel, private\n") {
 		t.Errorf("a router naming websecure on a tunnel-only server: exit %d, said:\n%s", code, said)
 	}
 }

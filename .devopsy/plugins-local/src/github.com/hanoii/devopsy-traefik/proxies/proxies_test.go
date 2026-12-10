@@ -29,6 +29,7 @@ func TestProxies(t *testing.T) {
 		{Name: "cloudflare", Header: "CF-Connecting-IP", TrustedIPs: []string{"162.158.0.0/15"}},
 		{Name: "fastly", Header: "Fastly-Client-IP", TrustedIPs: []string{"151.101.0.0/16"}},
 		{Name: "lb", Header: "X-Forwarded-For", TrustedIPs: []string{"10.0.0.0/16"}},
+		{Name: "real", Header: "X-Real-Ip", TrustedIPs: []string{"10.1.0.0/16"}},
 	}}, "test")
 	if err != nil {
 		t.Fatal(err)
@@ -86,6 +87,28 @@ func TestProxies(t *testing.T) {
 	got = serve(t, h, "10.0.0.7:3", map[string]string{"X-Forwarded-For": "6.6.6.6, 198.51.100.20, 10.0.0.9"})
 	if got.RemoteAddr != "198.51.100.20:3" || got.Header.Get("X-Forwarded-For") != "" {
 		t.Fatalf("lb: %s %v", got.RemoteAddr, got.Header)
+	}
+
+	// Load balancer with X-Real-Ip: its visitor, though X-Real-Ip is among
+	// the headers that go.
+	got = serve(t, h, "10.1.0.7:11", map[string]string{"X-Real-Ip": "198.51.100.21"})
+	if got.RemoteAddr != "198.51.100.21:11" || got.Header.Get("X-Real-Ip") != "198.51.100.21" {
+		t.Fatalf("real: %s %v", got.RemoteAddr, got.Header)
+	}
+
+	// A proxy naming a header of its own passes no X-Forwarded-For, with
+	// its header or without: an entrypoint trusting it for forwarded
+	// headers (the private one trusts the private ranges) would keep a
+	// client's own, which an app reading the leftmost takes for its
+	// visitor.
+	for _, headers := range []map[string]string{
+		{"Cf-Connecting-Ip": "181.106.103.254", "X-Forwarded-For": "6.6.6.6"},
+		{"X-Forwarded-For": "6.6.6.6"},
+	} {
+		got = serve(t, h, "162.158.154.69:12", headers)
+		if got.Header.Get("X-Forwarded-For") != "" {
+			t.Fatalf("%v: X-Forwarded-For kept: %v", headers, got.Header)
+		}
 	}
 
 	// Direct, with spoofed proxy headers: removed, client unchanged.

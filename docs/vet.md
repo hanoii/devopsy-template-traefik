@@ -81,7 +81,11 @@ For the environment `prod` of a project `shop`, its compose name
   lowercase letters, digits and hyphens, never the compose name alone.
   devopsy's names never hold `_`, and neither do the names Traefik makes
   up for a container (`<service>-<project>`), so no two projects' names
-  meet. A container Traefik routes names its service, with a port, and
+  meet. Traefik also names its copy of a router on each entrypoint
+  `<entrypoint>-<router>`, so a compose name may not start with an
+  entrypoint's name and a hyphen (`web-`, `websecure-`, `tunnel-`,
+  `private-`): `private-shop-prod_web` would be both a router of project
+  `private-shop` and Traefik's copy of `shop-prod_web` on `private`. A container Traefik routes names its service, with a port, and
   has a router; a router with more than one service on its container
   names the one it sends to.
 - A router's `rule`, one of:
@@ -91,9 +95,9 @@ For the environment `prod` of a project `shop`, its compose name
     as the registry's pull router writes it;
   - ``HostRegexp(`^app\.localhost$`)``, the templates' rule while they
     have no host.
-- A router's `entrypoints`, among `web`, `websecure` and `tunnel`, or
-  `tunnel` alone on a server whose sites are all tunneled
-  (`PROXY_TUNNEL_ONLY=true`); its
+- A router's `entrypoints`, among `web`, `websecure`, `tunnel` and
+  `private`, or `tunnel` and `private` alone on a server whose sites are
+  all tunneled (`PROXY_TUNNEL_ONLY=true`); its
   `priority`, a number; its `respondingtimeouts.readtimeout`, a
   duration `<n>s`, `<n>m` or `<n>h` above 0, at most the server's
   `PROXY_VET_READ_TIMEOUT` (600s unless set, [Slow

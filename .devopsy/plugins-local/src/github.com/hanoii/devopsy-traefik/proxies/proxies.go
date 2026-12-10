@@ -147,6 +147,9 @@ func (r *Proxies) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		p = r.proxyFor(peer)
 	}
 	if p != nil {
+		// Read before the headers below go, X-Real-Ip among them, which
+		// may be the proxy's own.
+		ip := r.visitor(p, req)
 		// An entrypoint trusting the proxy keeps whatever X-Forwarded-*
 		// it passes on, its visitor's own included (Cloudflare overwrites
 		// only the proto): host and port are the request's, as Traefik
@@ -157,12 +160,16 @@ func (r *Proxies) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		for _, h := range untrusted {
 			req.Header.Del(h)
 		}
-		if ip := r.visitor(p, req); ip != nil {
+		// Traefik appends the (new) remote address: X-Forwarded-For ends up
+		// as just the visitor. A proxy naming a header of its own passes
+		// none, even without its header: an entrypoint trusting it for
+		// forwarded headers (the private one) would keep a client's own.
+		if ip != nil || p.header != "X-Forwarded-For" {
+			req.Header.Del("X-Forwarded-For")
+		}
+		if ip != nil {
 			req.RemoteAddr = net.JoinHostPort(ip.String(), port)
 			req.Header.Set("X-Real-Ip", ip.String())
-			// Traefik appends the (new) remote address: X-Forwarded-For ends up
-			// as just the visitor.
-			req.Header.Del("X-Forwarded-For")
 		}
 	} else {
 		for _, h := range r.headers {

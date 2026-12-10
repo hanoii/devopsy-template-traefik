@@ -31,6 +31,12 @@ Any other request loses the proxies' headers, so they cannot be spoofed
 by reaching the server directly. Proxied and direct sites work on the same
 server, since each request is judged by who connected.
 
+A container on this server whose address is in a proxy's ranges is that
+proxy too, and may give any visitor IP. `devopsy proxies add` warns of a
+range that shares addresses with one of Docker's networks, or with the
+pools its next networks come from. Name a proxy on your own network by
+its addresses (`10.0.0.3/32`), or by a subnet Docker does not use.
+
 The proxies are kept in `mnt/proxies/proxies.conf`. Traefik restarts when
 the first proxy is added, when the last one is removed, or when the ranges
 of an `X-Forwarded-For` or `X-Real-Ip` proxy change, since those proxies
@@ -48,6 +54,10 @@ home:
 ```cron
 17 4 * * 1  cd ~/traefik/prod/current && flock ~/traefik/prod/.lock devopsy proxies refresh
 ```
+
+A proxy on another server that reaches this one over a private network,
+as plain HTTP, uses the `private` entrypoint, which only the proxies
+listed here may use ([A proxy in front on a private network](private.md)).
 
 Load balancers that pass TCP connections with the PROXY protocol (HAProxy,
 most cloud network load balancers) need no plugin, since Traefik supports

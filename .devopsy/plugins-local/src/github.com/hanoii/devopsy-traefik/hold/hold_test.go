@@ -454,7 +454,11 @@ func TestRouterHosts(t *testing.T) {
 		"2": `[{"rule":"HostRegexp(` + "`^.+\\\\.example\\\\.com$`" + `)","middlewares":["hold@file"]},
 			{"name":"c-api@docker","provider":"docker","rule":"Host( ` + "`c.example.com`" + ` ) && PathPrefix(` + "`/api`" + `)","entryPoints":["tunnel"],"middlewares":["auth@file","hold@file"]},
 			{"name":"c@docker","provider":"docker","rule":"Host(` + "`c.example.com`" + `)","entryPoints":["websecure"],"middlewares":["hold@file"]},
-			{"name":"e@file","provider":"file","rule":"Host(` + "`e.example.com`" + `)","entryPoints":["websecure"],"middlewares":["hold@file"]}]`,
+			{"name":"e@file","provider":"file","rule":"Host(` + "`e.example.com`" + `)","entryPoints":["websecure"],"middlewares":["hold@file"]},
+			{"name":"tunnel-f@docker","provider":"docker","rule":"Host(` + "`f.example.com`" + `)","entryPoints":["tunnel"],"middlewares":["hold@file"]},
+			{"name":"private-f@docker","provider":"docker","rule":"Host(` + "`f.example.com`" + `)","entryPoints":["private"],"middlewares":["hold@file"]},
+			{"name":"private-g@docker","provider":"docker","rule":"Host(` + "`g.example.com`" + `)","entryPoints":["private"],"middlewares":["hold@file"],"tls":{"certResolver":"le"}},
+			{"name":"websecure-g@docker","provider":"docker","rule":"Host(` + "`g.example.com`" + `)","entryPoints":["websecure"],"middlewares":["hold@file"],"tls":{"certResolver":"le"}}]`,
 	}
 	api := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 		page := req.URL.Query().Get("page")
@@ -466,17 +470,23 @@ func TestRouterHosts(t *testing.T) {
 		_, _ = rw.Write([]byte(pages[page]))
 	}))
 	defer api.Close()
-	hosts, err := routerHosts(api.Client(), api.URL, "hold@file")
+	hosts, err := routerHosts(api.Client(), api.URL, "hold@file", map[string]bool{"tunnel": true, "private": true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// d's router does not ask to be held; c's two routers add up; e's is
-	// another provider's, whose removal Docker cannot tell.
+	// another provider's, whose removal Docker cannot tell; f's is one
+	// router of its labels, which Traefik names per entrypoint as each has
+	// middlewares of its own (tunnel-f, private-f), Docker knowing only f;
+	// g's is a TLS router, which never answers the plain HTTP of private, so
+	// no probe goes there and no catch-all there holds it.
 	want := map[string]string{
 		"a.example.com": "web websecure | a",
 		"b.example.com": "web websecure | a",
 		"c.example.com": "tunnel websecure | c-api c",
 		"e.example.com": "websecure | others",
+		"f.example.com": "tunnel private | tunnel-f f private-f",
+		"g.example.com": "websecure | private-g g websecure-g",
 	}
 	if len(hosts) != len(want) {
 		t.Fatalf("hosts: %v", hosts)
@@ -534,7 +544,7 @@ func TestRefreshReadsEveryChange(t *testing.T) {
 		}
 	}
 
-	refresh(api.URL, "hold@file", time.Minute)
+	refresh(api.URL, "hold@file", time.Minute, nil)
 	within("routed", func() bool {
 		mu.Lock()
 		defer mu.Unlock()
@@ -544,7 +554,7 @@ func TestRefreshReadsEveryChange(t *testing.T) {
 	apiMu.Lock()
 	routers = "[]"
 	apiMu.Unlock()
-	refresh(api.URL, "hold@file", time.Minute)
+	refresh(api.URL, "hold@file", time.Minute, nil)
 	within("held", func() bool { return held("a.example.com", "websecure", time.Now(), time.Minute) })
 }
 
@@ -941,5 +951,41 @@ func TestHoldPrunes(t *testing.T) {
 	}
 	if len(unseen) != 1 {
 		t.Errorf("redirects left: %v", unseen)
+	}
+}
+
+// The errors path probes through an entrypoint whose probe has the
+// visitor's scheme when the host's routers have one: a default router is
+// on private too, whose copy sorts first, and a router middleware that
+// answers by scheme without the app (redirectScheme) would read as up
+// there through plain HTTP.
+func TestHoldProbesByScheme(t *testing.T) {
+	reset()
+	t.Cleanup(reset)
+	remember(routes(map[string][]string{"app.example.com": {"private", "web", "websecure"}}), time.Now(), time.Minute)
+	plain := &entrypoint{}
+	plain.set(true, http.StatusPermanentRedirect)
+	plainSrv := httptest.NewServer(plain)
+	defer plainSrv.Close()
+	secure := &entrypoint{}
+	secureSrv := httptest.NewTLSServer(secure)
+	defer secureSrv.Close()
+	h, err := New(context.Background(), nil, &Config{
+		Probes:   map[string]string{"private": plainSrv.URL, "websecure": secureSrv.URL},
+		MaxWait:  "10s",
+		Interval: "10ms",
+		Memory:   "1m",
+	}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		secure.set(true, http.StatusOK)
+	}()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, fromErrors("https://app.example.com/"))
+	if rec.Code != http.StatusTemporaryRedirect || len(secure.probes()) < 2 || len(plain.probes()) != 0 {
+		t.Fatalf("got %d, %d probes through websecure, %d through private", rec.Code, len(secure.probes()), len(plain.probes()))
 	}
 }
