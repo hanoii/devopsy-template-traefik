@@ -757,12 +757,7 @@ func read() {
 		case <-timer.C:
 		}
 		timer.Stop()
-		mu.Lock()
-		api, middleware, memory, plain := readAPI, readMiddleware, readMemory, readPlain
-		mu.Unlock()
-		if hosts, err := routerHosts(client, api, middleware, plain); err == nil {
-			remember(hosts, time.Now(), memory)
-		}
+		readOnce(client)
 		mu.Lock()
 		if next < len(readDelays) {
 			timer.Reset(readDelays[next])
@@ -772,6 +767,22 @@ func read() {
 			settling = len(kick) > 0
 		}
 		mu.Unlock()
+	}
+}
+
+// readRouters reads the routers; a test swaps it for one that panics.
+var readRouters = routerHosts
+
+// readOnce reads the routers once and remembers them. A panic ends the
+// read, never the reader: Traefik does not recover a plugin's goroutine, so
+// it would stop Traefik, and every site with it.
+func readOnce(client *http.Client) {
+	defer func() { _ = recover() }()
+	mu.Lock()
+	api, middleware, memory, plain, read := readAPI, readMiddleware, readMemory, readPlain, readRouters
+	mu.Unlock()
+	if hosts, err := read(client, api, middleware, plain); err == nil {
+		remember(hosts, time.Now(), memory)
 	}
 }
 

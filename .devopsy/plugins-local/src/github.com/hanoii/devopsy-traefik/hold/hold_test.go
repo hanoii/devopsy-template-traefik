@@ -558,6 +558,49 @@ func TestRefreshReadsEveryChange(t *testing.T) {
 	within("held", func() bool { return held("a.example.com", "websecure", time.Now(), time.Minute) })
 }
 
+// A read that panics ends that read only: the reader goes on reading every
+// change, and Traefik, which does not recover a plugin's goroutine, keeps
+// running.
+func TestReaderSurvivesPanic(t *testing.T) {
+	reset()
+	defer reset()
+	defer func(d []time.Duration) { readDelays = d }(readDelays)
+	readDelays = nil
+	api := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		rw.Header().Set("X-Next-Page", "1")
+		_, _ = rw.Write([]byte("[{\"rule\":\"Host(`a.example.com`)\",\"entryPoints\":[\"websecure\"],\"middlewares\":[\"hold@file\"]}]"))
+	}))
+	defer api.Close()
+	panicked := make(chan struct{}, 1)
+	readRouters = func(client *http.Client, api, middleware string, plain map[string]bool) (map[string]route, error) {
+		mu.Lock()
+		readRouters = routerHosts
+		mu.Unlock()
+		panicked <- struct{}{}
+		panic("a read that panics")
+	}
+	defer func() { mu.Lock(); readRouters = routerHosts; mu.Unlock() }()
+
+	refresh(api.URL, "hold@file", time.Minute, nil)
+	select {
+	case <-panicked:
+	case <-time.After(time.Second):
+		t.Fatal("no read within a second")
+	}
+	refresh(api.URL, "hold@file", time.Minute, nil)
+	for end := time.Now().Add(time.Second); ; time.Sleep(10 * time.Millisecond) {
+		mu.Lock()
+		_, ok := present["a.example.com"]
+		mu.Unlock()
+		if ok {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatal("not routed within a second of the read after the panic")
+		}
+	}
+}
+
 // A request for a host the last read had, while the routers settle after a
 // change: Traefik's API may show the change a moment after New, so the reads
 // to come tell whether it is held or Traefik's 404.

@@ -26,6 +26,7 @@ Holding a site's visitors through its app's stop, rather than a 502 or a 404, fo
 ## The router gone
 
 - A site whose router is gone is held by a catch-all with a memory from the API: Traefik builds every middleware again on each dynamic configuration change, so the plugin's constructor is the event, and a catch-all instance reads `/api/http/routers` then and 0.25, 1 and 3 s later (one reader, a change starting them over).
+- A panic in a read of the routers ends that read, never the reader: Traefik does not recover a plugin's goroutine, so the panic would stop Traefik.
 - The memory keeps the literal `Host()`s of the routers naming `hold@file`, with their entrypoints, since the errors path probes through one of them (a tunneled site has only `tunnel` and `private`).
 - The errors path probes through an entrypoint whose probe has the visitor's scheme, before the first one with a probe: a router middleware answering by scheme without the app (a redirect to https) reads as up through plain HTTP, and every default router is on `private`, whose copy sorts first in the API.
 - The memory leaves out a TLS router's plain HTTP entrypoints (those whose probe is `http`), since it never answers there, and a probe through one would meet the catch-all, down, while the site is up.
