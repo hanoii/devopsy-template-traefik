@@ -139,6 +139,39 @@ func TestHoldTLSRouter(t *testing.T) {
 	}
 }
 
+// A site whose router answers plain HTTP without its app, as a
+// redirectscheme middleware does, is held through its 502 on websecure
+// all the same, whether its router names web and websecure or no
+// entrypoint. Naming none, it is on private too, and its copies sort
+// private-<name> first, so the errors path probes through private: plain
+// HTTP from Traefik's loopback, X-Forwarded-Proto http, which the
+// redirect answers at once, the app down, and the visitor is let go
+// before the site is back.
+//
+// Fails today, the second case (review round 2): the errors path picks
+// the first of the host's entrypoints by router name, never the one the
+// visitor came on.
+func TestHoldRedirectScheme(t *testing.T) {
+	h := traefik(t)
+	for _, c := range []struct {
+		name   string
+		labels []string
+	}{
+		{"redirnamed", []string{"routers.<name>.entrypoints=web,websecure"}},
+		{"redirdefault", nil},
+	} {
+		labels := append([]string{"middlewares.<name>-https.redirectscheme.scheme=https", "routers.<name>.middlewares=hold@file,<name>-https",
+			"services.<name>.loadbalancer.server.port=80"}, c.labels...)
+		h.site(c.name, c.name+".example.com", labels, closing[0], closing[1:]...)
+		out := h.sh("/", nil, `docker kill -s TERM "$1" >/dev/null && sleep 0.5
+			curl -sk -o /dev/null --max-time 40 --resolve "$1.example.com:443:127.0.0.1" -w '%{http_code} %{time_total} %{redirect_url}' "https://$1.example.com/" >"/tmp/$1" &
+			docker wait "$1" >/dev/null && docker start "$1" >/dev/null && wait; cat "/tmp/$1"`, c.name)
+		if a := parseAnswer(out); a.Code != 307 || a.Location != "https://"+c.name+".example.com/" || a.Time < 2 {
+			t.Errorf("%s: %+v, want held until the start, then a 307 to the same URL", c.name, a)
+		}
+	}
+}
+
 // What is not held answers at once: a host never routed, a site without
 // hold@file (its 404 and its 502 as before), a visitor asking not to be
 // held; and a 502 the probe does not meet (a POST its app answers 502)
