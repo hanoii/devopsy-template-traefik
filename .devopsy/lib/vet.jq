@@ -635,6 +635,16 @@ else
       "a name is lowercase letters and digits, in groups joined by single hyphens (for example shop-prod)",
       "--fix", "leave name: and COMPOSE_PROJECT_NAME unset in the compose file, so devopsy gives the environment's"] | @sh),
     "problems 1"
+  # Traefik names its copy of a router on each of its entrypoints
+  # <entrypoint>-<router> when they have middlewares of their own, and
+  # keeps one of two same-named routers: a project named <entrypoint>-<x>
+  # has the names of the copies of project <x>'s routers.
+  elif any($eps[]; . as $e | $N | startswith($e + "-")) then
+    ([$eps[] | select(. as $e | $N | startswith($e + "-"))] | first) as $e
+    | "say " + (["error", "this compose file's name, \($N | shown), is not one this server takes",
+      "Traefik names its copies of a router \($e)-<router>, so this project's routers would have the names of another's (\($N | ltrimstr($e + "-") | shown)) and take their place on \($e)",
+      "--fix", "name the project or the environment so the compose name does not start with \($e)-"] | @sh),
+    "problems 1"
   else
     [labelproblems($file; {N: $N, base: $base, eps: $eps, resolvers: $resolvers, joinable: $joinable, readcap: $readcap, shape: false})] as $all
     | ([$all[] | select(.t != "custom")] | grouped | map(message)) as $labelmsgs

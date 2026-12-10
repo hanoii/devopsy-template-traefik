@@ -262,6 +262,13 @@ func TestVetLabels(t *testing.T) {
 		}
 		add(fmt.Sprintf("name %v", name), f, want)
 	}
+	// A name starting with an entrypoint's, the names Traefik gives its
+	// copies of another project's routers on it.
+	for _, c := range []struct{ name, ep string }{{"web-shop", "web"}, {"websecure-shop", "websecure"}, {"tunnel-shop-prod", "tunnel"}} {
+		f := base(nil)
+		f["name"] = c.name
+		add("name "+c.name, f, fmt.Sprintf("this compose file's name, %s, is not one this server takes", c.name))
+	}
 
 	// Every case one start of lib/vet's (runVetCases), the project shop
 	// with its own line in the live users, no DNS record anywhere; what it
