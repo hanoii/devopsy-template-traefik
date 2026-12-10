@@ -112,6 +112,33 @@ func TestHoldThroughTunnelAndPrivate(t *testing.T) {
 	}
 }
 
+// A site whose router has a TLS label of its own (tls=true, or the
+// tls.certresolver a site picks its resolver with) is held through its
+// 502 and let go once its app answers again, whether its router names
+// websecure or no entrypoint. Naming none, it is on private too, whose
+// plain HTTP a TLS router never answers: the hold never probes it there,
+// or the probe would meet the private catch-all, down, and the visitor
+// would get the page while the site is up.
+func TestHoldTLSRouter(t *testing.T) {
+	h := traefik(t)
+	for _, c := range []struct {
+		name   string
+		labels []string
+	}{
+		{"tlsnamed", []string{"routers.<name>.entrypoints=websecure"}},
+		{"tlsdefault", nil},
+	} {
+		labels := append([]string{"routers.<name>.tls=true", "services.<name>.loadbalancer.server.port=80"}, c.labels...)
+		h.site(c.name, c.name+".example.com", append(labels, hold...), closing[0], closing[1:]...)
+		out := h.sh("/", nil, `docker kill -s TERM "$1" >/dev/null && sleep 0.5
+			curl -sk -o /dev/null --max-time 40 --resolve "$1.example.com:443:127.0.0.1" -w '%{http_code} %{time_total} %{redirect_url}' "https://$1.example.com/" >"/tmp/$1" &
+			docker wait "$1" >/dev/null && docker start "$1" >/dev/null && wait; cat "/tmp/$1"`, c.name)
+		if a := parseAnswer(out); a.Code != 307 || a.Location != "https://"+c.name+".example.com/" || a.Time < 2 {
+			t.Errorf("%s: %+v, want held until the start, then a 307 to the same URL", c.name, a)
+		}
+	}
+}
+
 // What is not held answers at once: a host never routed, a site without
 // hold@file (its 404 and its 502 as before), a visitor asking not to be
 // held; and a 502 the probe does not meet (a POST its app answers 502)

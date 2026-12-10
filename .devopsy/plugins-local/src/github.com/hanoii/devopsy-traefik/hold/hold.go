@@ -215,7 +215,14 @@ func New(_ context.Context, _ http.Handler, config *Config, name string) (http.H
 		if config.API == "" || config.Middleware == "" || config.Docker == "" {
 			return nil, fmt.Errorf("%s: a catch-all needs the api, docker and the middleware", name)
 		}
-		refresh(config.API, config.Middleware, h.memory)
+		// The plain HTTP entrypoints, where a TLS router never answers.
+		plain := map[string]bool{}
+		for ep, p := range h.probes {
+			if p.scheme == "http" {
+				plain[ep] = true
+			}
+		}
+		refresh(config.API, config.Middleware, h.memory, plain)
 	}
 	return h, nil
 }
@@ -247,7 +254,8 @@ func (h *Hold) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		}
 		target = u
 		// Probed through the first entrypoint of its router's with a
-		// probe (the router serves it the same on any of them), else,
+		// probe (the router serves it the same on any of them, a TLS
+		// router's plain ones left out by routerHosts), else,
 		// for a host no read knows (a first release, a HostRegexp rule),
 		// through every one: one without its router answers the probe
 		// from its catch-all, down.
@@ -480,6 +488,7 @@ var (
 	kick                    = make(chan struct{}, 1)
 	readAPI, readMiddleware string
 	readMemory              time.Duration
+	readPlain               map[string]bool
 	settling                bool
 	reads                   int
 	// Docker's API version, from its first answer (dockerVersion).
@@ -707,9 +716,9 @@ var (
 // refresh has the routers read at once and again after readDelays. One
 // reader: several instances are built on every change, and a change while
 // the reads of another are due starts them over.
-func refresh(api, middleware string, memory time.Duration) {
+func refresh(api, middleware string, memory time.Duration, plain map[string]bool) {
 	mu.Lock()
-	readAPI, readMiddleware, readMemory = api, middleware, memory
+	readAPI, readMiddleware, readMemory, readPlain = api, middleware, memory, plain
 	settling = true
 	start := !reader
 	reader = true
@@ -737,9 +746,9 @@ func read() {
 		}
 		timer.Stop()
 		mu.Lock()
-		api, middleware, memory := readAPI, readMiddleware, readMemory
+		api, middleware, memory, plain := readAPI, readMiddleware, readMemory, readPlain
 		mu.Unlock()
-		if hosts, err := routerHosts(client, api, middleware); err == nil {
+		if hosts, err := routerHosts(client, api, middleware, plain); err == nil {
 			remember(hosts, time.Now(), memory)
 		}
 		mu.Lock()
@@ -756,8 +765,10 @@ func read() {
 
 // routerHosts lists every literal host in the rules of Traefik's HTTP routers
 // that name middleware, through the API's pages, with the entrypoints of
-// those routers in their order and their names.
-func routerHosts(client *http.Client, api, middleware string) (map[string]route, error) {
+// those routers in their order and their names. A TLS router's plain HTTP
+// entrypoints (plain) are left out: it never answers there, so a probe
+// through one would meet the catch-all, down, however up the site is.
+func routerHosts(client *http.Client, api, middleware string, plain map[string]bool) (map[string]route, error) {
 	hosts := map[string]route{}
 	// Not `for page := 1; ; {`: Yaegi v0.16.1 keeps a for statement's
 	// variable per iteration, so the body's `page = next` never reached
@@ -769,11 +780,12 @@ func routerHosts(client *http.Client, api, middleware string) (map[string]route,
 			return nil, err
 		}
 		var routers []struct {
-			Name        string   `json:"name"`
-			Provider    string   `json:"provider"`
-			Rule        string   `json:"rule"`
-			EntryPoints []string `json:"entryPoints"`
-			Middlewares []string `json:"middlewares"`
+			Name        string    `json:"name"`
+			Provider    string    `json:"provider"`
+			Rule        string    `json:"rule"`
+			EntryPoints []string  `json:"entryPoints"`
+			Middlewares []string  `json:"middlewares"`
+			TLS         *struct{} `json:"tls"`
 		}
 		err = json.NewDecoder(resp.Body).Decode(&routers)
 		resp.Body.Close()
@@ -794,6 +806,9 @@ func routerHosts(client *http.Client, api, middleware string) (map[string]route,
 					hr.eps = []string{}
 				}
 				for _, ep := range r.EntryPoints {
+					if r.TLS != nil && plain[ep] {
+						continue
+					}
 					if !contains(hr.eps, ep) {
 						hr.eps = append(hr.eps, ep)
 					}
