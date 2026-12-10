@@ -799,8 +799,19 @@ func routerHosts(client *http.Client, api, middleware string) (map[string]route,
 					}
 				}
 				if name := strings.TrimSuffix(r.Name, "@docker"); r.Provider == "docker" && name != r.Name {
-					if !contains(hr.routers, name) {
-						hr.routers = append(hr.routers, name)
+					// Traefik splits a router whose entrypoints have
+					// middlewares of their own into one per entrypoint,
+					// named <entrypoint>-<name>, while the labels name
+					// <name>: both are kept, so a router truly named that
+					// way is still found.
+					names := []string{name}
+					if len(r.EntryPoints) == 1 && strings.HasPrefix(name, r.EntryPoints[0]+"-") {
+						names = append(names, strings.TrimPrefix(name, r.EntryPoints[0]+"-"))
+					}
+					for _, n := range names {
+						if !contains(hr.routers, n) {
+							hr.routers = append(hr.routers, n)
+						}
 					}
 				} else {
 					hr.others = true

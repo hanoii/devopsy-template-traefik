@@ -454,7 +454,9 @@ func TestRouterHosts(t *testing.T) {
 		"2": `[{"rule":"HostRegexp(` + "`^.+\\\\.example\\\\.com$`" + `)","middlewares":["hold@file"]},
 			{"name":"c-api@docker","provider":"docker","rule":"Host( ` + "`c.example.com`" + ` ) && PathPrefix(` + "`/api`" + `)","entryPoints":["tunnel"],"middlewares":["auth@file","hold@file"]},
 			{"name":"c@docker","provider":"docker","rule":"Host(` + "`c.example.com`" + `)","entryPoints":["websecure"],"middlewares":["hold@file"]},
-			{"name":"e@file","provider":"file","rule":"Host(` + "`e.example.com`" + `)","entryPoints":["websecure"],"middlewares":["hold@file"]}]`,
+			{"name":"e@file","provider":"file","rule":"Host(` + "`e.example.com`" + `)","entryPoints":["websecure"],"middlewares":["hold@file"]},
+			{"name":"tunnel-f@docker","provider":"docker","rule":"Host(` + "`f.example.com`" + `)","entryPoints":["tunnel"],"middlewares":["hold@file"]},
+			{"name":"private-f@docker","provider":"docker","rule":"Host(` + "`f.example.com`" + `)","entryPoints":["private"],"middlewares":["hold@file"]}]`,
 	}
 	api := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 		page := req.URL.Query().Get("page")
@@ -471,12 +473,15 @@ func TestRouterHosts(t *testing.T) {
 		t.Fatal(err)
 	}
 	// d's router does not ask to be held; c's two routers add up; e's is
-	// another provider's, whose removal Docker cannot tell.
+	// another provider's, whose removal Docker cannot tell; f's is one
+	// router of its labels, which Traefik names per entrypoint as each has
+	// middlewares of its own (tunnel-f, private-f), Docker knowing only f.
 	want := map[string]string{
 		"a.example.com": "web websecure | a",
 		"b.example.com": "web websecure | a",
 		"c.example.com": "tunnel websecure | c-api c",
 		"e.example.com": "websecure | others",
+		"f.example.com": "tunnel private | tunnel-f f private-f",
 	}
 	if len(hosts) != len(want) {
 		t.Fatalf("hosts: %v", hosts)
