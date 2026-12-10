@@ -19,12 +19,19 @@ jobs:
           # Standard library only: no go.sum, nothing to cache.
           cache: false
       - name: plugins
+        # Yaegi prints a line for each frame a panic passes through, even
+        # one the code recovers (the tests panic on purpose), as
+        # `file.go:line:col: panic: ...`, which setup-go's problem matcher
+        # takes for an error: sed moves the place after the message, and
+        # pipefail keeps Yaegi's exit status.
         run: |
+          set -o pipefail
           go install github.com/traefik/yaegi/cmd/yaegi@v0.16.3
           cd .devopsy/plugins-local
           for p in proxies hold; do
             (cd src/github.com/hanoii/devopsy-traefik/$p && go vet ./... && go test -race -count=1 ./...)
-            GOPATH=$PWD GO111MODULE=off "$(go env GOPATH)/bin/yaegi" test github.com/hanoii/devopsy-traefik/$p
+            GOPATH=$PWD GO111MODULE=off "$(go env GOPATH)/bin/yaegi" test github.com/hanoii/devopsy-traefik/$p 2>&1 |
+              sed -E 's/^(.+\.go:[0-9]+:[0-9]+): (panic: .+\(\.\.\.\))$/\2 at \1/'
           done
       - name: tests
         run: go vet -tags e2e ./tests && go test -tags e2e -count=1 -v -timeout 20m ./tests
