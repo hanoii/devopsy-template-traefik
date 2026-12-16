@@ -112,6 +112,11 @@ check_settings() {
     '' | true | false) ;;
     *) die "PROXY_TUNNEL_ONLY must be true, false or unset: $PROXY_TUNNEL_ONLY" ;;
   esac
+  # Anything but false would keep the wildcard URLs out of search engines.
+  case ${PROXY_WILDCARD_NOINDEX:-} in
+    '' | true | false) ;;
+    *) die "PROXY_WILDCARD_NOINDEX must be true, false or unset: $PROXY_WILDCARD_NOINDEX" ;;
+  esac
   # The private entrypoint is plain HTTP: a bare port, or one on every
   # address, would publish it to the internet, past the host's firewall,
   # which Docker's published ports skip. On IPv6, Traefik's networks being
@@ -551,6 +556,22 @@ http:
   _tunnelmw=tunnel-allow@file,forwarded@file
   _privatemw=private-allow@file,forwarded@file
 
+  # The wildcard URLs kept out of search engines (PROXY_WILDCARD_NOINDEX):
+  # last on every entrypoint that reaches apps, after the allow lists, so
+  # a request they refuse gets no robots.txt.
+  _noindex=false
+  if [ -n "${PROXY_BASE_DOMAIN:-}" ] && [ "${PROXY_WILDCARD_NOINDEX:-true}" = true ]; then
+    _noindex=true
+    write_dynamic "$dir/mnt/dynamic/noindex.yaml" "# Written by 'devopsy deploy' and 'devopsy proxies' from PROXY_BASE_DOMAIN.
+http:
+  middlewares:
+    noindex:
+      plugin:
+        noindex:
+          domain: $PROXY_BASE_DOMAIN
+" || true
+  fi
+
   # Proxies: configured and their middleware written (`devopsy proxies`).
   _proxies=false
   if [ -s "$dir/mnt/dynamic/proxies.yaml" ] && [ -f "$dir/mnt/proxies/proxies.conf" ] &&
@@ -563,6 +584,10 @@ http:
     fi
     _websecure="$_websecure,proxies@file"
     _privatemw="$_privatemw,proxies@file"
+  fi
+  if [ "$_noindex" = true ]; then
+    _websecure="$_websecure,noindex@file"
+    _privatemw="$_privatemw,noindex@file"
   fi
   _env="${_env}TRAEFIK_ENTRYPOINTS_WEBSECURE_HTTP_MIDDLEWARES=$_websecure
 "
@@ -599,6 +624,7 @@ $(subnet_list "$_subnet" '                ')
 "
     _tunnelmw="$_tunnelmw,tunnel@file"
   fi
+  [ "$_noindex" = false ] || _tunnelmw="$_tunnelmw,noindex@file"
   _env="${_env}TRAEFIK_ENTRYPOINTS_TUNNEL_HTTP_MIDDLEWARES=$_tunnelmw
 "
 
@@ -606,8 +632,10 @@ $(subnet_list "$_subnet" '                ')
     _env="${_env}TRAEFIK_EXPERIMENTAL_LOCALPLUGINS_PROXIES_MODULENAME=github.com/hanoii/devopsy-traefik/proxies
 "
   fi
-  # Always: hold.yaml names it (hold_middleware).
+  # Always: hold.yaml names it (hold_middleware), and noindex.yaml may
+  # still name it after the setting is turned off, until removed below.
   _env="${_env}TRAEFIK_EXPERIMENTAL_LOCALPLUGINS_HOLD_MODULENAME=github.com/hanoii/devopsy-traefik/hold
+TRAEFIK_EXPERIMENTAL_LOCALPLUGINS_NOINDEX_MODULENAME=github.com/hanoii/devopsy-traefik/noindex
 "
 
   # Routers naming no entrypoint: only the tunnel's on a server whose sites
@@ -635,18 +663,19 @@ TRAEFIK_ENTRYPOINTS_WEBSECURE_ASDEFAULT=true
   fi
 
   # Middlewares turned off: their files go once Traefik stops naming them.
-  if [ "$_proxies" = false ] || [ "$_tunnel" = false ]; then
+  _off=
+  [ "$_proxies" = true ] || _off="$_off proxies"
+  [ "$_tunnel" = true ] || _off="$_off tunnel"
+  [ "$_noindex" = true ] || _off="$_off noindex"
+  if [ -n "$_off" ]; then
     _running=
     if _id=$(devopsy ps -q traefik 2>/dev/null) && [ -n "$_id" ]; then
       _running=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$_id" |
         sed -n 's/^TRAEFIK_ENTRYPOINTS_[A-Z]*_HTTP_MIDDLEWARES=//p' | paste -sd, -)
     fi
-    if [ "$_proxies" = false ]; then
-      case ",$_running," in *,proxies@file,*) ;; *) remove_dynamic "$dir/mnt/dynamic/proxies.yaml" ;; esac
-    fi
-    if [ "$_tunnel" = false ]; then
-      case ",$_running," in *,tunnel@file,*) ;; *) remove_dynamic "$dir/mnt/dynamic/tunnel.yaml" ;; esac
-    fi
+    for _mw in $_off; do
+      case ",$_running," in *,"$_mw@file",*) ;; *) remove_dynamic "$dir/mnt/dynamic/$_mw.yaml" ;; esac
+    done
   fi
 }
 

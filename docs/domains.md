@@ -56,6 +56,19 @@ It needs a DNS-01 resolver, set as `PROXY_WILDCARD_CERTRESOLVER`:
 With `le-dns01-selfhosted`, `devopsy acmedns` then lists the CNAME for
 `_acme-challenge.vm1.example.com`.
 
+### Search engines
+
+Wildcard URLs are kept out of search engines. On every name under
+`PROXY_BASE_DOMAIN`, Traefik answers `/robots.txt` itself, disallowing
+every path, and adds `X-Robots-Tag: noindex, nofollow` to every response,
+for a crawler that ignores robots.txt. A site's own domains are not
+affected.
+
+To have wildcard URLs indexed, the server's admin sets
+`PROXY_WILDCARD_NOINDEX=false` ([Settings](running.md#settings)): each
+site then serves its own robots.txt on its wildcard URL, and Traefik adds
+no header. A change of the setting restarts Traefik once.
+
 ## Checking domains
 
 ```sh

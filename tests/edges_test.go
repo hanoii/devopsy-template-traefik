@@ -408,6 +408,54 @@ func TestAcmeDNSAndWildcard(t *testing.T) {
 	}
 }
 
+// The wildcard URLs kept out of search engines (PROXY_WILDCARD_NOINDEX, on
+// by default), with a Traefik of its own and a base domain on the scripts
+// host: a wildcard URL's robots.txt disallows everything, even with no
+// site behind it, and its every response carries X-Robots-Tag, while a
+// custom domain of the same site gets the site's own; turned off, the
+// wildcard URL gets the site's own too, and the middleware's file goes.
+func TestWildcardNoindex(t *testing.T) {
+	h, dir := project(t, "noindex", map[string]string{"PROXY_BASE_DOMAIN": "vm1.example.com"})
+	h.sh(dir, nil, "devopsy deploy")
+	h.sh("/", nil, "docker run -d -q --name shop --network traefik -l traefik.enable=true "+
+		"-l 'traefik.http.routers.shop.rule=Host(`shop-prod.vm1.example.com`) || Host(`shop.example.com`)' traefik/whoami:v1.11 >/dev/null")
+	t.Cleanup(func() { _, _ = h.shErr("/", nil, "docker rm -f shop") })
+	h.sh("/", nil, `for i in $(seq 120); do curl -sf -o /dev/null http://127.0.0.1:8080/api/http/routers/websecure-shop@docker && exit; sleep 0.25; done; exit 1`)
+	// get: the X-Robots-Tag header and the body of url's answer.
+	get := func(url string) (tag, body string) {
+		t.Helper()
+		out := h.sh("/", nil, `host=$(echo "$1" | sed 's|https://||; s|/.*||')
+			curl -sk -D - --resolve "$host:443:127.0.0.1" "$1"`, url)
+		head, body, _ := strings.Cut(out, "\r\n\r\n")
+		if m := regexp.MustCompile(`(?mi)^x-robots-tag: (.*)\r$`).FindStringSubmatch(head); m != nil {
+			tag = m[1]
+		}
+		return tag, body
+	}
+	const robots = "User-agent: *\nDisallow: /\n"
+	const noindex = "noindex, nofollow"
+	for _, url := range []string{"https://shop-prod.vm1.example.com/robots.txt", "https://gone.vm1.example.com/robots.txt"} {
+		if tag, body := get(url); tag != noindex || body != robots {
+			t.Errorf("%s: %q %q", url, tag, body)
+		}
+	}
+	if tag, body := get("https://shop-prod.vm1.example.com/x"); tag != noindex || !strings.Contains(body, "GET /x ") {
+		t.Errorf("the wildcard URL's page: %q %q", tag, body)
+	}
+	if tag, body := get("https://shop.example.com/robots.txt"); tag != "" || !strings.Contains(body, "GET /robots.txt ") {
+		t.Errorf("the custom domain's robots.txt: %q %q", tag, body)
+	}
+
+	h.sh(dir, nil, "echo PROXY_WILDCARD_NOINDEX=false >>.devopsy/.env && devopsy deploy")
+	h.sh("/", nil, `for i in $(seq 120); do curl -sf -o /dev/null http://127.0.0.1:8080/api/http/routers/websecure-shop@docker && exit; sleep 0.25; done; exit 1`)
+	if tag, body := get("https://shop-prod.vm1.example.com/robots.txt"); tag != "" || !strings.Contains(body, "GET /robots.txt ") {
+		t.Errorf("turned off, the wildcard URL's robots.txt: %q %q", tag, body)
+	}
+	if out := h.sh(dir, nil, "ls .devopsy/mnt/dynamic"); strings.Contains(out, "noindex") {
+		t.Errorf("turned off, its file stays:\n%s", out)
+	}
+}
+
 // Traefik loads its local plugins when it starts: a change to one alone
 // recreates it (the checksum label), and one that does not load stops
 // Traefik, so deploy fails rather than leaving every router on it broken

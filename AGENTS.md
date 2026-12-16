@@ -91,7 +91,7 @@ devopsy-template-traefik is the Traefik reverse proxy for a devopsy server, run 
 - `.devopsy/lib/common.sh` is sourced by the commands, lib's scripts but `lib/vet` and `lib/doh`, and `show`; `lib/facts`, `lib/retry` and `lib/domains/` serve `domains`; `lib/attach` is the `attach` service; `lib/vet` and `lib/vet.jq` are the door's check of project users' labels and custom domains; `lib/doh` is the DNS over HTTPS of the scripts run in the `curl` image.
 - `.devopsy/mnt/` (on servers `shared/mnt`, never uploaded) holds the ACME stores, acme-dns's database, Traefik's file provider (`mnt/dynamic/`), the proxies' list, `mnt/traefik.env` (the static settings), `mnt/vet/` (the vet's settings), `mnt/claims` and `mnt/claims.lock` (which project each custom domain is, the vet's) and `mnt/forget.pending`.
 - A file in `mnt/dynamic/` is written with `write_dynamic` and removed with `remove_dynamic`: a rename over a name Traefik lists can lose that file's routers until its next read.
-- `.devopsy/plugins-local/` holds the local Traefik plugins, `proxies` and `hold`, run by Yaegi: standard library only.
+- `.devopsy/plugins-local/` holds the local Traefik plugins, `proxies`, `hold` and `noindex`, run by Yaegi: standard library only.
 - `tests/` (with the root's `go.mod`) and `.github/workflows/ci.yml` are the checks.
 - `README.md` and `docs/` are what users see: a change to behavior changes the doc that covers it (each area's line names it, `docs/running.md` the settings and upgrades) in the same commit.
 
@@ -139,6 +139,7 @@ Plugins: `go test` in each plugin's directory, then the same tests under Traefik
 go install github.com/traefik/yaegi/cmd/yaegi@v0.16.3   # Traefik's version
 GOPATH=$PWD GO111MODULE=off yaegi test github.com/hanoii/devopsy-traefik/proxies
 GOPATH=$PWD GO111MODULE=off yaegi test github.com/hanoii/devopsy-traefik/hold
+GOPATH=$PWD GO111MODULE=off yaegi test github.com/hanoii/devopsy-traefik/noindex
 ```
 
 The tests (`tests/`, behind the `e2e` tag, since every one needs Docker):
@@ -163,7 +164,7 @@ Each area is read when its line says so; its history, `internals/<area>.history.
 - `internals/certificates.md`: the resolvers and their names, a router's `tls` label, when Traefik requests or retries a certificate, the ACME stores and `forget`, acme-dns, DNS-01 checks and `check_settings` (`commands/letsencrypt`, `acmedns`, `forget`, `check`, `lib/retry`, `check_settings` and `forget_apply` in `lib/common.sh`); its user doc `docs/certificates.md`; read when a task touches a certificate, a resolver, acme-dns or `PROXY_DNS_*`.
 - `internals/proxies.md`: the `proxies` plugin, the forwarded headers and `Forwarded`, Yaegi's limits, plugins loaded again (`plugins-local/.../proxies/`, `commands/proxies`, `mnt/proxies/`); its user doc `docs/proxies.md`; read when a task touches a plugin, a proxy in front, the client IP or a forwarded header.
 - `internals/network.md`: the `traefik` network and its aliases, projects' own networks and `attach`, the socket proxies, Traefik read-only, the API's access, `PROXY_READ_TIMEOUT`, an HTTP proxy on the host (`compose.yaml`, `lib/attach`, `api_access` and `no_proxy_list` in `lib/common.sh`); its user docs `README.md` (Routing a project), `docs/running.md`; read when a task touches a network, `attach`, a socket proxy, the API or an entrypoint's settings.
-- `internals/domains.md`: the domains report, checked from the server, and `domains claims` (`commands/domains`, `lib/facts`, `lib/domains/`, `lib/doh`); its user doc `docs/domains.md`; read when a task touches `domains`.
+- `internals/domains.md`: the domains report, checked from the server, `domains claims`, and the wildcard URLs kept out of search engines (`commands/domains`, `lib/facts`, `lib/domains/`, `lib/doh`, `plugins-local/.../noindex/`); its user doc `docs/domains.md`; read when a task touches `domains` or `PROXY_WILDCARD_NOINDEX`.
 - `internals/tunnel.md`: the tunnel end, its trust, default entrypoints and `PROXY_TUNNEL_ONLY` (`tunnel_subnet` and `static_env` in `lib/common.sh`, `commands/setup`); its user doc `docs/tunnel.md`; read when a task touches Cloudflare Tunnel or which entrypoints a router gets.
 - `internals/private.md`: the `private` entrypoint for a proxy in front on another server, its allow list, its trust, `PROXY_PRIVATE_PORT` and the `origin` alias (`static_env` and `check_settings` in `lib/common.sh`, `commands/proxies`); its user doc `docs/private.md`; read when a task touches the private entrypoint, a proxy in front on a private network or which entrypoints a router gets.
 - `internals/hold.md`: holding visitors through a site's stop, the errors middleware, the catch-all, stopped and paused containers (`plugins-local/.../hold/`, `hold_middleware` in `lib/common.sh`); its user doc `docs/hold.md`; read when a task touches what a visitor gets while a site is down.
