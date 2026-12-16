@@ -28,6 +28,8 @@ func TestCheckSettings(t *testing.T) {
 		{map[string]string{"PROXY_CERTRESOLVER": "letsencrypt"}, "PROXY_CERTRESOLVER must be"},
 		{map[string]string{"PROXY_WILDCARD_CERTRESOLVER": "le-http01"}, "PROXY_WILDCARD_CERTRESOLVER must be"},
 		{map[string]string{"PROXY_TUNNEL_ONLY": "yes"}, "PROXY_TUNNEL_ONLY must be"},
+		{map[string]string{"PROXY_WILDCARD_NOINDEX": "false"}, ""},
+		{map[string]string{"PROXY_WILDCARD_NOINDEX": "no"}, "PROXY_WILDCARD_NOINDEX must be"},
 		{map[string]string{"COMPOSE_PROFILES": "acmedns"}, "set PROXY_ACMEDNS_DOMAIN"},
 		{map[string]string{"PROXY_CERTRESOLVER": "le-dns01-selfhosted"}, "PROXY_CERTRESOLVER is le-dns01-selfhosted: add acmedns"},
 		{map[string]string{"PROXY_WILDCARD_CERTRESOLVER": "le-dns01-selfhosted"}, "PROXY_WILDCARD_CERTRESOLVER is le-dns01-selfhosted: add acmedns"},
@@ -202,7 +204,8 @@ func TestStaticEnv(t *testing.T) {
 	h, dir := project(t, "staticenv", nil)
 	t.Cleanup(func() { _, _ = h.shErr(dir, nil, "docker network rm tunnel") })
 	const head = "# Written by 'devopsy deploy' and 'devopsy proxies': Traefik's static settings.\n"
-	const hold = "TRAEFIK_EXPERIMENTAL_LOCALPLUGINS_HOLD_MODULENAME=github.com/hanoii/devopsy-traefik/hold\n"
+	const always = "TRAEFIK_EXPERIMENTAL_LOCALPLUGINS_HOLD_MODULENAME=github.com/hanoii/devopsy-traefik/hold\n" +
+		"TRAEFIK_EXPERIMENTAL_LOCALPLUGINS_NOINDEX_MODULENAME=github.com/hanoii/devopsy-traefik/noindex\n"
 	const proxies = "TRAEFIK_EXPERIMENTAL_LOCALPLUGINS_PROXIES_MODULENAME=github.com/hanoii/devopsy-traefik/proxies\n"
 	// private, a default entrypoint beside the others, with its allow list first.
 	const private = "TRAEFIK_ENTRYPOINTS_PRIVATE_HTTP_MIDDLEWARES=private-allow@file,forwarded@file\n"
@@ -217,35 +220,46 @@ func TestStaticEnv(t *testing.T) {
 	}{
 		{"nothing", "", nil, head +
 			"TRAEFIK_ENTRYPOINTS_WEBSECURE_HTTP_MIDDLEWARES=forwarded@file\n" + private +
-			"TRAEFIK_ENTRYPOINTS_TUNNEL_HTTP_MIDDLEWARES=tunnel-allow@file,forwarded@file\n" + hold + both + noProxy},
+			"TRAEFIK_ENTRYPOINTS_TUNNEL_HTTP_MIDDLEWARES=tunnel-allow@file,forwarded@file\n" + always + both + noProxy},
 		{"tunnel only", "", map[string]string{"PROXY_TUNNEL_ONLY": "true"}, head +
 			"TRAEFIK_ENTRYPOINTS_WEBSECURE_HTTP_MIDDLEWARES=forwarded@file\n" + private +
-			"TRAEFIK_ENTRYPOINTS_TUNNEL_HTTP_MIDDLEWARES=tunnel-allow@file,forwarded@file\n" + hold +
+			"TRAEFIK_ENTRYPOINTS_TUNNEL_HTTP_MIDDLEWARES=tunnel-allow@file,forwarded@file\n" + always +
 			"TRAEFIK_ENTRYPOINTS_TUNNEL_ASDEFAULT=true\nTRAEFIK_ENTRYPOINTS_PRIVATE_ASDEFAULT=true\n" + noProxy},
 		{"proxies", `mkdir -p .devopsy/mnt/proxies && echo 'x' >.devopsy/mnt/dynamic/proxies.yaml &&
 			echo 'cloudflare' >.devopsy/mnt/proxies/proxies.conf && echo '198.51.100.0/24' >.devopsy/mnt/proxies/forwarded-ips`, nil, head +
 			"TRAEFIK_ENTRYPOINTS_WEBSECURE_FORWARDEDHEADERS_TRUSTEDIPS=198.51.100.0/24\n" +
 			"TRAEFIK_ENTRYPOINTS_WEBSECURE_HTTP_MIDDLEWARES=forwarded@file,proxies@file\n" +
 			"TRAEFIK_ENTRYPOINTS_PRIVATE_HTTP_MIDDLEWARES=private-allow@file,forwarded@file,proxies@file\n" +
-			"TRAEFIK_ENTRYPOINTS_TUNNEL_HTTP_MIDDLEWARES=tunnel-allow@file,forwarded@file\n" + proxies + hold + both + noProxy},
+			"TRAEFIK_ENTRYPOINTS_TUNNEL_HTTP_MIDDLEWARES=tunnel-allow@file,forwarded@file\n" + proxies + always + both + noProxy},
 		{"proxies commented out", `mkdir -p .devopsy/mnt/proxies && echo 'x' >.devopsy/mnt/dynamic/proxies.yaml &&
 			printf '# cloudflare\n\n' >.devopsy/mnt/proxies/proxies.conf`, nil, head +
 			"TRAEFIK_ENTRYPOINTS_WEBSECURE_HTTP_MIDDLEWARES=forwarded@file\n" + private +
-			"TRAEFIK_ENTRYPOINTS_TUNNEL_HTTP_MIDDLEWARES=tunnel-allow@file,forwarded@file\n" + hold + both + noProxy},
+			"TRAEFIK_ENTRYPOINTS_TUNNEL_HTTP_MIDDLEWARES=tunnel-allow@file,forwarded@file\n" + always + both + noProxy},
 		{"tunnel", "docker network create --subnet 10.99.0.0/24 tunnel >/dev/null", nil, head +
 			"TRAEFIK_ENTRYPOINTS_WEBSECURE_HTTP_MIDDLEWARES=forwarded@file\n" + private +
 			"TRAEFIK_ENTRYPOINTS_TUNNEL_FORWARDEDHEADERS_TRUSTEDIPS=10.99.0.0/24\n" +
-			"TRAEFIK_ENTRYPOINTS_TUNNEL_HTTP_MIDDLEWARES=tunnel-allow@file,forwarded@file,tunnel@file\n" + proxies + hold + both + noProxy},
+			"TRAEFIK_ENTRYPOINTS_TUNNEL_HTTP_MIDDLEWARES=tunnel-allow@file,forwarded@file,tunnel@file\n" + proxies + always + both + noProxy},
 		// Made again on another subnet: the trust follows it.
 		{"tunnel again", "docker network rm tunnel >/dev/null && docker network create --subnet 10.98.0.0/24 tunnel >/dev/null", nil, head +
 			"TRAEFIK_ENTRYPOINTS_WEBSECURE_HTTP_MIDDLEWARES=forwarded@file\n" + private +
 			"TRAEFIK_ENTRYPOINTS_TUNNEL_FORWARDEDHEADERS_TRUSTEDIPS=10.98.0.0/24\n" +
-			"TRAEFIK_ENTRYPOINTS_TUNNEL_HTTP_MIDDLEWARES=tunnel-allow@file,forwarded@file,tunnel@file\n" + proxies + hold + both + noProxy},
+			"TRAEFIK_ENTRYPOINTS_TUNNEL_HTTP_MIDDLEWARES=tunnel-allow@file,forwarded@file,tunnel@file\n" + proxies + always + both + noProxy},
 		// A connector may reach Traefik over IPv6: the allow list and the trust have it too.
 		{"tunnel on IPv6", "docker network rm tunnel >/dev/null && docker network create --ipv6 --subnet 10.97.0.0/24 --subnet fd00:97::/64 tunnel >/dev/null", nil, head +
 			"TRAEFIK_ENTRYPOINTS_WEBSECURE_HTTP_MIDDLEWARES=forwarded@file\n" + private +
 			"TRAEFIK_ENTRYPOINTS_TUNNEL_FORWARDEDHEADERS_TRUSTEDIPS=10.97.0.0/24,fd00:97::/64\n" +
-			"TRAEFIK_ENTRYPOINTS_TUNNEL_HTTP_MIDDLEWARES=tunnel-allow@file,forwarded@file,tunnel@file\n" + proxies + hold + both + noProxy},
+			"TRAEFIK_ENTRYPOINTS_TUNNEL_HTTP_MIDDLEWARES=tunnel-allow@file,forwarded@file,tunnel@file\n" + proxies + always + both + noProxy},
+		// A base domain: its wildcard URLs kept out of search engines, last
+		// on each entrypoint that reaches apps, after the allow lists.
+		{"noindex", `docker network rm tunnel >/dev/null && mkdir -p .devopsy/mnt/proxies && echo 'x' >.devopsy/mnt/dynamic/proxies.yaml &&
+			echo 'cloudflare' >.devopsy/mnt/proxies/proxies.conf`, map[string]string{"PROXY_BASE_DOMAIN": "vm1.example.com"}, head +
+			"TRAEFIK_ENTRYPOINTS_WEBSECURE_HTTP_MIDDLEWARES=forwarded@file,proxies@file,noindex@file\n" +
+			"TRAEFIK_ENTRYPOINTS_PRIVATE_HTTP_MIDDLEWARES=private-allow@file,forwarded@file,proxies@file,noindex@file\n" +
+			"TRAEFIK_ENTRYPOINTS_TUNNEL_HTTP_MIDDLEWARES=tunnel-allow@file,forwarded@file,noindex@file\n" + proxies + always + both + noProxy},
+		// Turned off: its file goes, with no Traefik running to name it.
+		{"noindex off", "echo 'x' >.devopsy/mnt/dynamic/noindex.yaml", map[string]string{"PROXY_BASE_DOMAIN": "vm1.example.com", "PROXY_WILDCARD_NOINDEX": "false"}, head +
+			"TRAEFIK_ENTRYPOINTS_WEBSECURE_HTTP_MIDDLEWARES=forwarded@file\n" + private +
+			"TRAEFIK_ENTRYPOINTS_TUNNEL_HTTP_MIDDLEWARES=tunnel-allow@file,forwarded@file\n" + always + both + noProxy},
 	} {
 		h.sh(dir, nil, `rm -rf .devopsy/mnt && mkdir -p .devopsy/mnt/dynamic`)
 		if c.setup != "" {
@@ -257,6 +271,10 @@ func TestStaticEnv(t *testing.T) {
 		}
 		if got := h.sh(dir, nil, "cat .devopsy/mnt/dynamic/forwarded.yaml"); !strings.Contains(got, "Forwarded: \"\"") {
 			t.Errorf("%s: forwarded.yaml:\n%s", c.name, got)
+		}
+		noindex := h.sh(dir, nil, "cat .devopsy/mnt/dynamic/noindex.yaml 2>/dev/null || true")
+		if want := c.name == "noindex"; want != strings.Contains(noindex, "domain: vm1.example.com") || !want && noindex != "" {
+			t.Errorf("%s: noindex.yaml:\n%s", c.name, noindex)
 		}
 		tunnel, _ := h.shErr(dir, nil, "cat .devopsy/mnt/dynamic/tunnel.yaml")
 		if want := strings.HasPrefix(c.name, "tunnel") && c.name != "tunnel only"; want != strings.Contains(tunnel, "CF-Connecting-IP") {

@@ -1,0 +1,9 @@
+displayName: devopsy noindex
+type: middleware
+import: github.com/hanoii/devopsy-traefik/noindex
+summary: >-
+  Keeps the names under one domain out of search engines: their /robots.txt
+  disallows every path, and every response carries X-Robots-Tag: noindex,
+  nofollow. Other names pass through unchanged.
+testData:
+  domain: vm1.example.com
