@@ -21,7 +21,8 @@ const rootDoc = "AGENTS.md"
 // Every path, shell word and Go name the agents' rules cite in code
 // spans exists: a rename or a removal that leaves the rules behind fails
 // here. No build tag, so it needs no Docker. The histories are left out:
-// they tell of names that went on purpose. What is ambiguous (a
+// they tell of names that went on purpose, and so is prose.md, a copy
+// of devopsy-cli's whose examples name other tools' words. What is ambiguous (a
 // variable, a label, a value, a path on a server or in mnt/) is left out
 // too: a check that misses a name costs less than one that cries wolf.
 func TestAgentsNamesWhatExists(t *testing.T) {
@@ -29,7 +30,7 @@ func TestAgentsNamesWhatExists(t *testing.T) {
 	docs := []string{rootDoc}
 	areas, _ := filepath.Glob(filepath.Join(repoRoot, "internals", "*.md"))
 	for _, a := range areas {
-		if !strings.HasSuffix(a, ".history.md") {
+		if !strings.HasSuffix(a, ".history.md") && filepath.Base(a) != "prose.md" {
 			docs = append(docs, strings.TrimPrefix(filepath.ToSlash(a), repoRoot+"/"))
 		}
 	}
