@@ -99,11 +99,12 @@ its visitor's IP is lost too.
 The proxy in front can learn that Traefik is about to stop, at a release
 of Traefik or at the server's shutdown, before Traefik refuses anything.
 Traefik answers its ping on `private` for the host `ping.invalid`: 200
-while it serves, and 503 from the moment it is told to stop. It keeps
-accepting requests for `PROXY_ACCEPT_GRACE` (5s unless set, at most 45s)
-on every entrypoint, then gives those in flight up to 10 seconds. Have
-the proxy probe it, and take the server out after fewer failed probes
-than fit in the grace, for example with Varnish:
+while it serves, and 503 from the moment it is told to stop. It then
+keeps accepting requests on every entrypoint for `PROXY_ACCEPT_GRACE`
+(5s unless set, from 1s to 45s), and gives those in flight up to 10
+seconds more. Have the proxy probe the ping, and take the server out
+after fewer failed probes than fit in the grace, for example with
+Varnish:
 
 ```vcl
 probe traefik {
@@ -116,8 +117,8 @@ probe traefik {
 }
 ```
 
-Here two failed probes in a row take it out, within about 2 seconds; a
-probe that needs longer needs a longer grace:
+Here two failed probes in a row take the server out, within about 2
+seconds. A probe that needs longer needs a longer grace:
 
 ```sh
 devopsy @vm1-traefik --vars set --show PROXY_ACCEPT_GRACE   # 15s
@@ -125,9 +126,9 @@ devopsy @vm1-traefik --reload
 ```
 
 At the server's shutdown, Traefik stops before the sites behind it,
-which still answer through its grace, and starts after them
-(devopsy-cli's ordered shutdown, its `devopsy.shutdown.priority` label at
-100).
+which still answer through its grace, and starts after them: its
+`devopsy.shutdown.priority` label is 100 (devopsy-cli's ordered
+shutdown).
 
 ## In front of a tunneled server
 
