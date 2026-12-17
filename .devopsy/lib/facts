@@ -38,8 +38,9 @@ def base($h): $h | ltrimstr("*.");
 
 .[0] as $all
 | ((.[1] // {}) | with_entries(.key |= ltrimstr("*.")) | map_values(.fulldomain)) as $accounts
-# Routers that only exist to ask for certificates again are not hosts.
-| [$all[] | select(.name | startswith("devopsy-retry-") | not)] as $routers
+# Routers that only exist to ask for certificates again, and the one of the
+# ping for a proxy in front (mnt/dynamic/devopsy-ping.yaml), are not hosts.
+| [$all[] | select(.name | startswith("devopsy-retry-") or startswith("devopsy-ping@") | not)] as $routers
 | [$routers[] | (.tls.domains // [])[] | .main | ascii_downcase | select(startswith("*."))] | unique as $wildcards
 
 # The router requesting a wildcard certificate, and the name it matches:
