@@ -146,6 +146,10 @@ services:
       # changes only them would not restart it: deploy keeps their checksum
       # here, so it recreates it.
       - devopsy.plugins=${PROXY_PLUGINS_SUM:-}
+      # At the server's shutdown (devopsy-cli's docs/servers.md, Shutdown):
+      # Traefik stops before the sites it routes to, which still answer
+      # through its accept grace, and starts after them.
+      - devopsy.shutdown.priority=100
     depends_on:
       dockerproxy:
         condition: service_healthy
@@ -153,6 +157,8 @@ services:
       # Traefik could not start on.
       attach:
         condition: service_healthy
+    # Above its accept grace (45s at most, check_settings) and graceTimeOut.
+    stop_grace_period: 1m
     # It is on every project's network: never a route between them.
     sysctls:
       - net.ipv4.ip_forward=0
@@ -166,6 +172,13 @@ services:
       - TRAEFIK_API=true
       - TRAEFIK_API_DASHBOARD=true
       - TRAEFIK_PING=true
+      # Told to stop, Traefik answers its ping with 503 and keeps accepting
+      # requests for PROXY_ACCEPT_GRACE on every entrypoint a visitor's
+      # request passes (each one's lifeCycle below), then finishes those in
+      # flight for up to 10s (graceTimeOut's default): a proxy in front
+      # probing http://<this server>:<PROXY_PRIVATE_PORT>/ with the host
+      # ping.invalid (mnt/dynamic/devopsy-ping.yaml, from `deploy`) takes
+      # the server out before it refuses anything.
       - TRAEFIK_ENTRYPOINTS_TRAEFIK_ADDRESS=:8080
       - TRAEFIK_ENTRYPOINTS_TRAEFIK_HTTP_ALIASHEADERSSTRATEGY=delete
       - TRAEFIK_LOG_LEVEL=${TRAEFIK_LOG_LEVEL-ERROR}
@@ -176,6 +189,7 @@ services:
       - TRAEFIK_ENTRYPOINTS_WEB_HTTP_REDIRECTIONS_ENTRYPOINT_TO=websecure
       - TRAEFIK_ENTRYPOINTS_WEB_HTTP_REDIRECTIONS_ENTRYPOINT_SCHEME=https
       - TRAEFIK_ENTRYPOINTS_WEB_HTTP_ALIASHEADERSSTRATEGY=delete
+      - TRAEFIK_ENTRYPOINTS_WEB_TRANSPORT_LIFECYCLE_REQUESTACCEPTGRACETIMEOUT=${PROXY_ACCEPT_GRACE:-5s}
       - TRAEFIK_ENTRYPOINTS_WEBSECURE=true
       - TRAEFIK_ENTRYPOINTS_WEBSECURE_ADDRESS=:443
       - TRAEFIK_ENTRYPOINTS_WEBSECURE_HTTP_TLS=true
@@ -191,6 +205,7 @@ services:
       # similar backends (X_Forwarded_For vs X-Forwarded-For), so clients
       # cannot spoof the headers Traefik sets.
       - TRAEFIK_ENTRYPOINTS_WEBSECURE_HTTP_ALIASHEADERSSTRATEGY=delete
+      - TRAEFIK_ENTRYPOINTS_WEBSECURE_TRANSPORT_LIFECYCLE_REQUESTACCEPTGRACETIMEOUT=${PROXY_ACCEPT_GRACE:-5s}
 
       # Holding visitors through an app's stop (hold_middleware in
       # lib/common.sh): the errors middleware asks Traefik itself here, on
@@ -199,6 +214,7 @@ services:
       - TRAEFIK_ENTRYPOINTS_HOLD=true
       - TRAEFIK_ENTRYPOINTS_HOLD_ADDRESS=127.0.0.1:8082
       - TRAEFIK_ENTRYPOINTS_HOLD_HTTP_ALIASHEADERSSTRATEGY=delete
+      - TRAEFIK_ENTRYPOINTS_HOLD_TRANSPORT_LIFECYCLE_REQUESTACCEPTGRACETIMEOUT=${PROXY_ACCEPT_GRACE:-5s}
 
       # Visitors through a Cloudflare Tunnel (devopsy-template-cloudflared):
       # plain HTTP from its connectors on the tunnel network, at
@@ -210,6 +226,7 @@ services:
       - TRAEFIK_ENTRYPOINTS_TUNNEL=true
       - TRAEFIK_ENTRYPOINTS_TUNNEL_ADDRESS=:8081
       - TRAEFIK_ENTRYPOINTS_TUNNEL_HTTP_ALIASHEADERSSTRATEGY=delete
+      - TRAEFIK_ENTRYPOINTS_TUNNEL_TRANSPORT_LIFECYCLE_REQUESTACCEPTGRACETIMEOUT=${PROXY_ACCEPT_GRACE:-5s}
       - TRAEFIK_ENTRYPOINTS_TUNNEL_TRANSPORT_RESPONDINGTIMEOUTS_READTIMEOUT=${PROXY_READ_TIMEOUT-60s}
 
       # Visitors through a proxy in front on a private network (a cache or a
@@ -224,6 +241,7 @@ services:
       - TRAEFIK_ENTRYPOINTS_PRIVATE=true
       - TRAEFIK_ENTRYPOINTS_PRIVATE_ADDRESS=:8083
       - TRAEFIK_ENTRYPOINTS_PRIVATE_HTTP_ALIASHEADERSSTRATEGY=delete
+      - TRAEFIK_ENTRYPOINTS_PRIVATE_TRANSPORT_LIFECYCLE_REQUESTACCEPTGRACETIMEOUT=${PROXY_ACCEPT_GRACE:-5s}
       - TRAEFIK_ENTRYPOINTS_PRIVATE_TRANSPORT_RESPONDINGTIMEOUTS_READTIMEOUT=${PROXY_READ_TIMEOUT-60s}
       - TRAEFIK_ENTRYPOINTS_PRIVATE_FORWARDEDHEADERS_TRUSTEDIPS=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10
 

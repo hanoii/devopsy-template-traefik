@@ -149,6 +149,10 @@ check_settings() {
   esac
   duration_seconds "${PROXY_VET_READ_TIMEOUT:-600s}" >/dev/null ||
     die "PROXY_VET_READ_TIMEOUT must be a duration above 0, as 600s, 10m or 1h: $PROXY_VET_READ_TIMEOUT"
+  # Within Traefik's stop_grace_period (1m), with its 10s to finish what
+  # is in flight: past it, Docker would kill Traefik with requests open.
+  _grace=$(duration_seconds "${PROXY_ACCEPT_GRACE:-5s}") && [ "$_grace" -le 45 ] ||
+    die "PROXY_ACCEPT_GRACE must be a duration from 1s to 45s, as 5s: $PROXY_ACCEPT_GRACE"
 }
 
 # check_vet_tools: on a server with project users (the door's group,

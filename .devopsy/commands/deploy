@@ -15,6 +15,7 @@
 #   once a first `up` made it: static_env after `up` restarts Traefik
 #   then, once.
 # - The hold (hold_middleware): the middleware sites name, its routers.
+# - Traefik's ping for a proxy in front, on the private entrypoint.
 # - The local plugins' checksum, which recreates Traefik when they change, and
 #   lib/attach's, which recreates attach.
 # - Domains queued by `devopsy forget` leave Traefik's stores (forget_apply).
@@ -78,6 +79,20 @@ http:
           - main: '*.$domain'
 "; then
   echo "deploy: public wildcard *.$domain through $resolver"
+fi
+
+# Traefik's ping for a proxy in front, on the private entrypoint and
+# behind its allow list: 200 while it serves, 503 from the moment it is
+# told to stop, through its accept grace (PROXY_ACCEPT_GRACE).
+if write_dynamic "$dir/mnt/dynamic/devopsy-ping.yaml" "# Written by 'devopsy deploy'.
+http:
+  routers:
+    devopsy-ping:
+      rule: 'Host(\`ping.invalid\`)'
+      entryPoints: [private]
+      service: ping@internal
+"; then
+  echo "deploy: Traefik's ping for a proxy in front, on the private entrypoint"
 fi
 
 # keep_sum NAME SUM: a checksum kept in .env for a plain `devopsy up`, read by a
