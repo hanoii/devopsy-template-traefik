@@ -9,19 +9,13 @@ import (
 	"testing"
 )
 
-// Review round 1 (Mythos), a bug: the ping's router (devopsy-ping, which
-// deploy writes with the rule Host(`ping.invalid`)) is a router with a host
-// like any site's to lib/facts, so `domains` without a project lists
-// ping.invalid among the hosts Traefik routes: it checks its DNS and its
-// certificate, says to point its DNS at the server and to run --retry, puts
-// it in the --probe line, and with --retry asks Traefik for a certificate
-// for it on every run; never valid, it also keeps the retry request from
-// ever being removed. The retry's own routers and the wildcard's probe are
-// left out already; the ping's is not.
-//
 // lib/facts --all lists the hosts of sites, never the name Traefik's ping
-// answers on. No build tag: it runs the script's jq filter on routers as
-// Traefik's API gives them, with no Docker.
+// answers on: the ping's router (devopsy-ping, which deploy writes with the
+// rule Host(`ping.invalid`)) has a host as a site's router does, and is left
+// out as the retry's own routers and the wildcard's probe are, so `domains`
+// never checks its DNS or certificate, puts it in the --probe line or asks
+// Traefik for a certificate for it. No build tag: it runs the script's jq
+// filter on routers as Traefik's API gives them, with no Docker.
 func TestFactsLeaveThePingOut(t *testing.T) {
 	t.Parallel()
 	jq, err := exec.LookPath("jq")
