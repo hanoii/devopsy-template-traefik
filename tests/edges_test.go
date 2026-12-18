@@ -245,6 +245,42 @@ func TestPrivatePublished(t *testing.T) {
 	}
 }
 
+// A proxy in front probes Traefik's ping on private, the host
+// ping.invalid: 200 while it serves; told to stop, 503 while it still
+// accepts requests through PROXY_ACCEPT_GRACE, then nothing. At the
+// server's shutdown Traefik stops before the sites it routes to
+// (devopsy.shutdown.priority).
+func TestAcceptGrace(t *testing.T) {
+	h, dir := project(t, "grace", map[string]string{"PROXY_PRIVATE_PORT": "10.99.0.3:8083", "PROXY_ACCEPT_GRACE": "4s"})
+	if out, err := docker("exec", h.name, "ip", "addr", "add", "10.99.0.3/32", "dev", "lo"); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	t.Cleanup(func() { _, _ = docker("exec", h.name, "ip", "addr", "del", "10.99.0.3/32", "dev", "lo") })
+	h.sh(dir, nil, "devopsy deploy")
+	h.sh(dir, nil, "devopsy proxies add front X-Front-Ip 10.99.0.0/24")
+	if p := strings.TrimSpace(h.sh(dir, nil, `docker inspect -f '{{index .Config.Labels "devopsy.shutdown.priority"}}' "$(devopsy ps -q traefik)"`)); p != "100" {
+		t.Errorf("shutdown priority %q, want 100", p)
+	}
+	// Each code as it changes, a request every 0.1 s, from its first 200
+	// until Traefik refuses: the ping's, then the 404 of a host with no
+	// router, which only an entrypoint still accepting answers.
+	out := strings.TrimSpace(h.sh(dir, nil, `code() { curl -s -o /dev/null -w '%{http_code}' --max-time 2 -H "Host: $1" http://10.99.0.3:8083/ || :; }
+		for i in $(seq 100); do [ "$(code ping.invalid)" = 200 ] && break; sleep 0.1; done
+		echo "ping $(code ping.invalid)"
+		devopsy stop traefik >/dev/null 2>&1 &
+		last=
+		for i in $(seq 300); do
+			p=$(code ping.invalid) o=$(code nothing.example.com)
+			[ "$p $o" = "$last" ] || { echo "ping $p other $o"; last="$p $o"; }
+			[ "$p" != 000 ] || break
+			sleep 0.1
+		done
+		wait`))
+	if !strings.HasPrefix(out, "ping 200\n") || !strings.Contains(out, "ping 503 other 404\n") || !strings.HasSuffix(out, "ping 000 other 000") {
+		t.Errorf("not 200, then 503 while serving, then refused:\n%s", out)
+	}
+}
+
 // devopsy proxies add: requests from a proxy's ranges get the visitor
 // from its header, and the forwarded headers as Traefik makes them for a
 // direct visitor (a proxy naming a header of its own is not trusted for

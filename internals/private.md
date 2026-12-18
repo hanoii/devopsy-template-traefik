@@ -16,3 +16,7 @@ The `private` entrypoint, for a proxy in front of the server on another one, ove
 - Traefik splits a router on `private` and another entrypoint into one per entrypoint, `<entrypoint>-<name>`, since each has middlewares of its own (`internals/hold.md` for the names).
 - Traefik answers to `origin` on the `tunnel` network beside `traefik`, so a tunnel's route to `http://origin.tunnel:8081` also fits a server where a cache in front takes that alias.
 - A cache taking `origin` holds the `proxy` role on its server, in Traefik's place: two services with the alias on one `tunnel` network would each get the connectors' requests.
+- `deploy` writes the ping's router (`mnt/dynamic/devopsy-ping.yaml`), `Host(ping.invalid)` on `private` to `ping@internal`, behind the entrypoint's allow list: a reserved name no site answers, and `manualRouting` would take the ping off the `traefik` entrypoint the healthcheck asks.
+- Every entrypoint a visitor's request passes (`web`, `websecure`, `hold`, `tunnel`, `private`) keeps accepting for `PROXY_ACCEPT_GRACE` once Traefik is told to stop, its ping answering 503 meanwhile, so a proxy in front takes the server out before anything is refused.
+- `check_settings` keeps `PROXY_ACCEPT_GRACE` at 45s at most, so it and `graceTimeOut`'s 10s end within Traefik's `stop_grace_period` (1m): past it, Docker kills Traefik with requests open.
+- Traefik's `devopsy.shutdown.priority` is 100: at a server's shutdown it stops before the sites it routes to, which answer through its grace, and starts after them.
