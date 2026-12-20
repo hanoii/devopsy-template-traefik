@@ -38,6 +38,13 @@ private_address() {
   case $_port in *:*) printf '%s' "${_port%:*}" ;; esac
 }
 
+# tunnel_port: the tunnel entrypoint's port in Traefik's container, 8081
+# unless set, as compose.yaml has it: a connector's route names it
+# (http://traefik.tunnel:<port>).
+tunnel_port() {
+  printf '%s' "${PROXY_TUNNEL_PORT:-8081}"
+}
+
 # private_problems: what keeps the private entrypoint, published past the
 # host's loopback, from answering, a line each: its address not on this
 # server (a typo, or a network not up yet), and, with
@@ -127,6 +134,18 @@ check_settings() {
       die "PROXY_PRIVATE_PORT must name the private address to listen on, as 10.0.0.2:8083: $(private_port) publishes plain HTTP on every address of the server" ;;
     *:* | *[[]*)
       die "PROXY_PRIVATE_PORT must be on an IPv4 address, as 10.0.0.2:8083: on $(private_port), Traefik would see every request come from Docker's gateway, never from the proxy" ;;
+  esac
+  # Traefik's other entrypoints hold 8080, 8082 and 8083 in its
+  # container, and below 1024 it would need a capability it is not given.
+  case $(tunnel_port) in
+    *[!0-9]* | '' | 0*) _tport=0 ;;
+    *) _tport=$(tunnel_port) ;;
+  esac
+  if [ "${#_tport}" -gt 5 ] || [ "$_tport" -lt 1024 ] || [ "$_tport" -gt 65535 ]; then
+    die "PROXY_TUNNEL_PORT must be a port from 1024 to 65535, as 8081: $PROXY_TUNNEL_PORT"
+  fi
+  case $_tport in
+    8080 | 8082 | 8083) die "PROXY_TUNNEL_PORT must not be 8080, 8082 or 8083, which Traefik's other entrypoints use: $PROXY_TUNNEL_PORT" ;;
   esac
   # Said, never refused: the address may be down a moment, and the
   # release must still go.
@@ -451,9 +470,9 @@ $(subnet_list "$2" '          ')
 # open to 127.0.0.1 (api_access); Docker's is dockerproxy's, as for Traefik's
 # provider.
 hold_middleware() {
-  _probes='            websecure: https://127.0.0.1:443
-            tunnel: http://127.0.0.1:8081
-            private: http://127.0.0.1:8083'
+  _probes="            websecure: https://127.0.0.1:443
+            tunnel: http://127.0.0.1:$(tunnel_port)
+            private: http://127.0.0.1:8083"
   _catchall=
   _routers=
   for _ep in websecure tunnel private; do

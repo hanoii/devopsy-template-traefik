@@ -114,7 +114,7 @@ func TestDomainsReport(t *testing.T) {
 			b, _ := json.Marshal(c)
 			lines = append(lines, string(b))
 		}
-		out := h.sh(dir, nil, fmt.Sprintf(`devopsy t 'printf "%%s\n%%s\n" "$1" "$2" | jq -s --arg ip %s --argjson connected %t "$(cat "$dir/lib/domains/report.jq")"' "$1" "$2"`,
+		out := h.sh(dir, nil, fmt.Sprintf(`devopsy t 'printf "%%s\n%%s\n" "$1" "$2" | jq -s --arg ip %s --argjson connected %t --arg route http://traefik.tunnel:8081 "$(cat "$dir/lib/domains/report.jq")"' "$1" "$2"`,
 			publicIP, connected), string(facts), strings.Join(lines, "\n"))
 		var reports []struct{ Host, Next string }
 		if err := json.Unmarshal([]byte(out), &reports); err != nil {

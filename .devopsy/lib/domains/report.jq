@@ -1,7 +1,8 @@
 # domains' report, one per host: what Traefik knows and what was checked,
 # and the next step. Input: lib/facts's document, then one object per
 # checked name (reports() in commands/domains); $ip the server's public
-# IP, $connected whether a connector here is healthy.
+# IP, $connected whether a connector here is healthy, $route the tunnel
+# entrypoint's URL a published route names.
 .[0] as $facts | (.[1:] | map({key: .name, value: .}) | from_entries) as $checks
 | def ips($doh): [($doh.Answer // [])[] | select(.type == 1) | .data];
   def cname($doh): [($doh.Answer // [])[] | select(.type == 5) | .data | rtrimstr(".")] | first // "";
@@ -12,12 +13,12 @@
       elif $r.cferror == "1033" and $connected then "Cloudflare finds no connector of the tunnel its record names (1033): either that tunnel's connectors are not running here (the list below: an instance per Cloudflare account), or the record names another tunnel, or one of another Cloudflare account than the zone's (a zone reaches only its own account's tunnels: release a tunnel instance with a token from the zone's account and point the record at that tunnel)"
       elif $r.cferror == "1033" then "Cloudflare finds no connector of its tunnel (1033): see the connectors below"
       elif $r.cferror != "" then "Cloudflare error \($r.cferror)"
-      elif ($r.ips | length) == 0 then "does not resolve: in the tunnel's Cloudflare account, a proxied CNAME to <tunnel id>.cfargotunnel.com (the name, or a wildcard covering it) and a published route sending it to http://traefik.tunnel:8081"
+      elif ($r.ips | length) == 0 then "does not resolve: in the tunnel's Cloudflare account, a proxied CNAME to <tunnel id>.cfargotunnel.com (the name, or a wildcard covering it) and a published route sending it to \($route)"
       elif ($r.cf | not) then "DNS does not go through Cloudflare: make its record a proxied CNAME (orange cloud) to <tunnel id>.cfargotunnel.com"
       elif $r.status == 0 then "Cloudflare answers HTTP but not HTTPS: its edge has no certificate for this name. Its free one only covers names one level below the zone (*.example.com), not deeper ones like this: a name one level down, or an edge certificate for it (Advanced Certificate Manager)"
       elif $r.held then "the tunnel reaches Traefik, but the site's app is down: Traefik holds its visitors until it answers"
-      elif $r.status == 502 then "the tunnel answers, but its connector cannot reach Traefik (502): its published route must send this host to http://traefik.tunnel:8081"
-      elif $r.status == 404 then "404 through the tunnel: unless the site itself answers 404 on /, the tunnel's published routes do not send this host to http://traefik.tunnel:8081"
+      elif $r.status == 502 then "the tunnel answers, but its connector cannot reach Traefik (502): its published route must send this host to \($route)"
+      elif $r.status == 404 then "404 through the tunnel: unless the site itself answers 404 on /, the tunnel's published routes do not send this host to \($route)"
       elif $r.status >= 500 then "HTTP \($r.status) through the tunnel"
       else "live" end
     elif $r.valid and $r.on_server then "live"

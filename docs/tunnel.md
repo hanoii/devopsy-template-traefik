@@ -17,7 +17,8 @@ The connectors are a template of their own,
 [devopsy-template-cloudflared](https://github.com/hanoii/devopsy-template-cloudflared),
 released after this one. Traefik's side is always part of this template:
 
-- the `tunnel` entrypoint (`:8081`, plain HTTP, unpublished) and the
+- the `tunnel` entrypoint (`:8081`, or `PROXY_TUNNEL_PORT`; plain HTTP,
+  unpublished) and the
   `tunnel` network, which only Traefik and the connectors join;
 - trust of that network's subnet, which `deploy` and `restart` read from Docker.
   For requests from that subnet, Traefik takes the visitor's IP from

@@ -147,7 +147,7 @@ reports() {
   # A 1033 can mean another thing when a connector here is up.
   connected=false
   connectors | awk -F '\t' '$3 == "healthy" { ok = 1 } END { exit !ok }' && connected=true
-  printf '%s\n%s\n' "$facts" "$checks" | jq -s --arg ip "$ip" --argjson connected "$connected" "$report_filter"
+  printf '%s\n%s\n' "$facts" "$checks" | jq -s --arg ip "$ip" --argjson connected "$connected" --arg route "http://traefik.tunnel:$(tunnel_port)" "$report_filter"
 }
 show() { printf '%s\n' "$1" | jq -r "$text_filter"; }
 pending() { printf '%s\n' "$1" | jq -r '.[] | select(.routed and (.valid | not) and (.tunnel | not)) | .host'; }
