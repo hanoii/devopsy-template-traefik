@@ -160,7 +160,11 @@ devopsy @vm2-traefik --release
 
 Any port from 1024 to 65535 works, except 8080, 8082 and 8083, which
 Traefik's other entrypoints use. The server's own tunnel's routes then
-name that port too (`http://traefik.tunnel:8091`).
+name that port too (`http://traefik.tunnel:8091`). Traefik listens on one
+port only, so on a server whose own tunnel already routes to 8081, its
+sites answer 502 from that release until the routes are changed in the
+dashboard: set the port before the server's own tunnel has routes, or
+change the routes right after the release.
 
 `domains` still checks such a site through Cloudflare, as a tunneled one.
 A site reached only through a proxy in front of a server without a tunnel

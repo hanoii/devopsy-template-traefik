@@ -15,7 +15,7 @@ Traefik's end of Cloudflare Tunnel; the connectors are devopsy-template-cloudfla
 - Default entrypoints are always explicit, `tunnel` with `PROXY_TUNNEL_ONLY=true`, else `web` and `websecure`, and `private` with either (`internals/private.md`): with none marked, Traefik attaches routers to every entrypoint, which would put every direct site behind any tunnel on the server.
 - A site on a mixed server names `tunnel` itself (its router's `entrypoints` label), without a resolver, since a router with one is a TLS router, which never matches the tunnel's plain HTTP.
 - The tunnel entrypoint listens on `PROXY_TUNNEL_PORT`, 8081 unless set, for a cache in front that tells servers apart by port (`internals/private.md`), and every name of the port (the hold's probe, `domains`, `setup`) comes from `tunnel_port`.
-- `check_settings` refuses a `PROXY_TUNNEL_PORT` outside 1024 to 65535, or 8080, 8082 or 8083, which Traefik's other entrypoints hold in its container: Traefik would fail to start, or need a capability.
+- `check_settings` refuses a `PROXY_TUNNEL_PORT` outside 1024 to 65535, or 8080, 8082 or 8083, which Traefik's other entrypoints hold in its container with 80 and 443: Traefik would fail to start.
 - `check_settings` refuses a `PROXY_TUNNEL_ONLY` other than `true`, `false` or unset, since a typo would leave every site on the open ports.
 - A tunnel-only server keeps 80 and 443 published on loopback (`setup` sets `PROXY_HTTP_PORT=127.0.0.1:80` and `PROXY_HTTPS_PORT=127.0.0.1:443`), its provider's firewall closing them too, since compose cannot leave a `ports:` entry empty.
 - On a tunnel-only server `setup` sets `PROXY_WILDCARD_CERTRESOLVER=none`, and nothing checks the wildcard's resolver: a certificate requested there is unused, not harmful.

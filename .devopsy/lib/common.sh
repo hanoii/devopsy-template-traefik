@@ -135,8 +135,8 @@ check_settings() {
     *:* | *[[]*)
       die "PROXY_PRIVATE_PORT must be on an IPv4 address, as 10.0.0.2:8083: on $(private_port), Traefik would see every request come from Docker's gateway, never from the proxy" ;;
   esac
-  # Traefik's other entrypoints hold 8080, 8082 and 8083 in its
-  # container, and below 1024 it would need a capability it is not given.
+  # Traefik's other entrypoints hold 80, 443, 8080, 8082 and 8083 in its
+  # container, and a port below 1024 is left to them.
   case $(tunnel_port) in
     *[!0-9]* | '' | 0*) _tport=0 ;;
     *) _tport=$(tunnel_port) ;;

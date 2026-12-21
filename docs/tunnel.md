@@ -24,7 +24,7 @@ released after this one. Traefik's side is always part of this template:
   For requests from that subnet, Traefik takes the visitor's IP from
   `CF-Connecting-IP` (through the proxies plugin, built in: `devopsy
   proxies` lists it) and keeps the connector's `X-Forwarded-Proto:
-  https`, so applications build `https://` URLs. Requests to port 8081
+  https`, so applications build `https://` URLs. Requests to that port
   from anywhere else, such as another project's container, get a 403, so
   they cannot get round Cloudflare's rules (Access, WAF).
 
