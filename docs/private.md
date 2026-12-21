@@ -147,8 +147,10 @@ A cache in front of several servers tells them apart by the port a
 route names: `http://origin.tunnel:8081` for one server's sites,
 `http://origin.tunnel:8091` for another's. A connector for the cache's
 tunnel that runs here instead, as a standby while the cache's server
-restarts, sends this server's sites to the same port, so Traefik must
-listen there. Set it on each server whose routes name a port other than
+restarts (devopsy-template-cloudflared's
+[Handover](https://github.com/hanoii/devopsy-template-cloudflared/blob/main/docs/handover.md)),
+sends this server's sites to the same port, so Traefik must listen
+there. Set it on each server whose routes name a port other than
 8081:
 
 ```sh
