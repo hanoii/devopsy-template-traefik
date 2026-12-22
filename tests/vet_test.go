@@ -521,6 +521,7 @@ type vetStep struct {
 	readCap  int // mnt/vet/read-timeout-cap, in seconds: 600 when 0
 	file     map[string]any
 	users    []string // vetUsers when nil
+	grants   string   // mnt/grants, none when empty
 	// dns: a host's TXT values at _devopsy.<host>, joined by commas, or
 	// timeout or servfail; a host not here has no record.
 	dns        map[string]string
@@ -660,6 +661,8 @@ while [ -e "$c/$k/env" ]; do
   echo "$cap" >"$p/mnt/vet/hosts-cap"
   echo "$readcap" >"$p/mnt/vet/read-timeout-cap"
   cp "$s/users" "$c/users"
+  rm -f "$p/mnt/grants"
+  [ ! -s "$s/grants" ] || cp "$s/grants" "$p/mnt/grants"
   pids=
   while read -r q n; do
     mkdir -p "$c/gens/$q"
@@ -761,6 +764,7 @@ func runVetCases(t *testing.T, h host, cases []vetCase) []string {
 				users = vetUsers
 			}
 			put(n+"users", lines(users))
+			put(n+"grants", []byte(s.grants))
 			var dns []string
 			for host, v := range s.dns {
 				answer := `{"Status":0,"Answer":[`
@@ -973,6 +977,115 @@ problems 1
 exit 1
 claims:
   shop.example.net shop ` + shopID + `
+`},
+		// The server's admin's grant goes before DNS, which is never asked.
+		{name: "a granted host, with no record", file: shopFile, steps: []vetStep{
+			{grants: host + " shop " + shopID + "\n"},
+			{},
+		},
+			want: `--- 1
+asks containers
+devopsy: shop.example.net is this project's, as this server's admin granted it
+exit 0
+claims:
+  shop.example.net shop ` + shopID + `
+--- 2
+exit 0
+claims:
+  shop.example.net shop ` + shopID + `
+`},
+		{name: "a host granted to another project, or to none, its record this one's", claims: host + " shop " + shopID + "\n", file: shopFile, steps: []vetStep{
+			{dns: map[string]string{host: shopID}, grants: host + " blog " + blogID + "\n"},
+			{dns: map[string]string{host: shopID}, grants: host + " - -\n"},
+			{project: "news", file: newsFile, dns: map[string]string{host: newsID}, grants: host + " blog " + blogID + "\n"},
+			{dns: map[string]string{host: shopID}},
+		},
+			want: `--- 1
+devopsy: error: shop.example.net is not this project's to serve on this server
+problems 1
+exit 1
+claims:
+  shop.example.net shop ` + shopID + `
+--- 2
+devopsy: error: shop.example.net is not this project's to serve on this server
+problems 1
+exit 1
+claims:
+  shop.example.net shop ` + shopID + `
+--- 3
+devopsy: error: shop.example.net is not this project's to serve on this server
+problems 1
+exit 1
+claims:
+  shop.example.net shop ` + shopID + `
+--- 4
+exit 0
+claims:
+  shop.example.net shop ` + shopID + `
+`},
+		// A grant moves a host as a record does, waiting on the old holder's
+		// containers, and the old holder's record takes nothing back.
+		{name: "a granted move, the old holder's record still its own", claims: host + " blog " + blogID + "\n", file: shopFile, steps: []vetStep{
+			{dns: map[string]string{host: blogID}, grants: host + " shop " + shopID + "\n", containers: []vetBox{box("blog", "blog-prod", "running", host)}},
+			{project: "blog", file: blogFile, dns: map[string]string{host: blogID}, grants: host + " shop " + shopID + "\n"},
+			{grants: host + " shop " + shopID + "\n"},
+		},
+			want: `--- 1
+devopsy: shop.example.net is now this project's, taken over from project blog
+bump blog 0
+again
+exit 3
+(the door runs it again)
+asks containers
+devopsy: error: shop.example.net cannot go live here yet: project blog's containers are still set to serve it
+exit 3
+claims:
+  shop.example.net shop ` + shopID + ` waiting passed blog ` + blogID + `
+--- 2
+devopsy: error: shop.example.net is not this project's to serve on this server
+problems 1
+exit 1
+claims:
+  shop.example.net shop ` + shopID + ` waiting passed blog ` + blogID + `
+--- 3
+asks containers
+exit 0
+claims:
+  shop.example.net shop ` + shopID + `
+`},
+		// A host this project waits on, then granted away, is not cleared for
+		// it by a start that takes another host.
+		{name: "a waiting host granted away, beside a new one", claims: host + " shop " + shopID + " waiting passed blog " + blogID + "\n",
+			file: siteFile("shop-prod", host, "new.example.net"), steps: []vetStep{
+				{dns: map[string]string{"new.example.net": shopID}, grants: host + " blog " + blogID + "\n"},
+			},
+			want: `--- 1
+asks dns new.example.net
+asks containers
+devopsy: new.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
+devopsy: error: shop.example.net is not this project's to serve on this server
+problems 1
+exit 1
+claims:
+  new.example.net shop ` + shopID + `
+  shop.example.net shop ` + shopID + ` waiting passed blog ` + blogID + `
+`},
+		// A grant holds the project's id: a later project of the same name,
+		// with another, needs its own record.
+		{name: "a grant to a project gone since", file: shopFile, steps: []vetStep{
+			{grants: host + " shop 0000000000000000\n"},
+			{grants: host + " shop\n"},
+		},
+			want: `--- 1
+asks dns shop.example.net
+devopsy: error: shop.example.net is not verified as this project's yet
+problems 1
+exit 1
+claims:
+--- 2
+devopsy: error: this server's check of the project's Traefik labels cannot read its record of granted domains (mnt/grants)
+exit 2
+claims:
 `},
 		{name: "a move whose words cannot be said, its bump printed all the same", claims: host + " blog " + blogID + "\n", file: shopFile, steps: []vetStep{
 			{dns: map[string]string{host: shopID}, sayFails: true},
@@ -1891,6 +2004,43 @@ project users' containers whose Traefik labels lib/vet does not take, each held 
 `; got != want {
 		t.Errorf("domains claims:\n%s\nwant:\n%s", got, want)
 	}
+
+	// domains grant: the project's id from devopsy's, the domain served
+	// with no lookup, the listing, then none and dns.
+	stub(nil)
+	h.sh("/", nil, `mkdir -p ~/.config/devopsy/door/ids && echo "$1" >~/.config/devopsy/door/ids/devopsy-shop`, shopID)
+	t.Cleanup(func() { h.sh("/", nil, `rm -f ~/.config/devopsy/door/ids/devopsy-shop`) })
+	h.sh("/", nil, `docker rm -f vd-news-web >/dev/null`)
+	const granted = "granted.example.net"
+	h.sh(dir, nil, `devopsy domains grant "$1" shop`, granted)
+	if got := h.sh(dir, nil, `cat .devopsy/mnt/grants; stat -c %a .devopsy/mnt/grants`); got != granted+" shop "+shopID+"\n600\n" {
+		t.Errorf("mnt/grants: %s", got)
+	}
+	vet("a granted domain", shop, file("shop-prod", granted), 0, "", "devopsy: "+granted+" is this project's, as this server's admin granted it\n")
+	vet("a domain granted to another project", blog, file("blog-prod", granted), 1, "problems 1\n", `devopsy: error: `+granted+` is not this project's to serve on this server
+devopsy: | service web, label traefik.http.routers.blog-prod_web.rule
+devopsy: | this server's admin decides which project serves it, whatever its DNS record says
+devopsy: | a site that already serves it keeps running, but nothing of this environment starts again with it: no release, no rollback
+devopsy: | to fix it, do one of these:
+devopsy: | 1. remove `+granted+` from this environment (PROXY_DOMAINS in a devopsy template, else the label's rule) and release
+devopsy: | 2. if the domain is this project's, ask the server's admin to grant it to project blog
+`)
+	if out := h.sh(dir, nil, `devopsy domains claims`); !strings.HasSuffix(out, "(mnt/grants):\n  "+granted+"  shop "+shopID+"\n") {
+		t.Errorf("domains claims:\n%s", out)
+	}
+	h.sh(dir, nil, `devopsy domains grant "$1" --none`, granted)
+	vet("a domain granted to no project", shop, file("shop-prod", granted), 1, "problems 1\n", "")
+	h.sh(dir, nil, `devopsy domains grant "$1" --dns`, granted)
+	vet("a domain with no grant any more", shop, file("shop-prod", granted), 0, "", "")
+	for _, args := range [][]string{{granted}, {granted, "nobody"}, {granted, "../shop"}, {"*.example.net", "shop"}, {"x.vm1.example.com", "shop"}} {
+		if _, said, code := h.run(dir, nil, "", `devopsy domains grant "$@"`, args...); code == 0 {
+			t.Errorf("domains grant %q passed: %s", args, said)
+		}
+	}
+	if got := h.sh(dir, nil, `cat .devopsy/mnt/grants`); got != "" {
+		t.Errorf("mnt/grants after --dns and the refusals: %s", got)
+	}
+	container("vd-news-web", "devopsy-news", "news-prod", "traefik.enable=true", "traefik.http.services.news-prod_web.loadbalancer.server.url=http://203.0.113.10/")
 	if out, err := docker("exec", h.name, "groupadd", "devopsy-projects"); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
