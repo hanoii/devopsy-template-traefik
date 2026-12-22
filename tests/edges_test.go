@@ -249,9 +249,10 @@ func TestPrivatePublished(t *testing.T) {
 // ping.invalid: 200 while it serves; told to stop, 503 while it still
 // accepts requests through PROXY_ACCEPT_GRACE, then nothing. At the
 // server's shutdown Traefik stops before the sites it routes to
-// (devopsy.shutdown.priority).
+// (devopsy.shutdown.priority). The tunnel entrypoint listens on
+// PROXY_TUNNEL_PORT alone, answering there as it does on 8081.
 func TestAcceptGrace(t *testing.T) {
-	h, dir := project(t, "grace", map[string]string{"PROXY_PRIVATE_PORT": "10.99.0.3:8083", "PROXY_ACCEPT_GRACE": "4s"})
+	h, dir := project(t, "grace", map[string]string{"PROXY_PRIVATE_PORT": "10.99.0.3:8083", "PROXY_ACCEPT_GRACE": "4s", "PROXY_TUNNEL_PORT": "8091"})
 	if out, err := docker("exec", h.name, "ip", "addr", "add", "10.99.0.3/32", "dev", "lo"); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
@@ -260,6 +261,12 @@ func TestAcceptGrace(t *testing.T) {
 	h.sh(dir, nil, "devopsy proxies add front X-Front-Ip 10.99.0.0/24")
 	if p := strings.TrimSpace(h.sh(dir, nil, `docker inspect -f '{{index .Config.Labels "devopsy.shutdown.priority"}}' "$(devopsy ps -q traefik)"`)); p != "100" {
 		t.Errorf("shutdown priority %q, want 100", p)
+	}
+	tunnel := strings.TrimSpace(h.sh(dir, nil, `for port in 8091 8081; do
+			docker run --rm -q --network tunnel curlimages/curl:8.15.0 -s -o /dev/null -w "$port %{http_code}\n" -H 'Host: nothing.example.com' "http://traefik.tunnel:$port/" || :
+		done`))
+	if tunnel != "8091 404\n8081 000" {
+		t.Errorf("tunnel entrypoint not on PROXY_TUNNEL_PORT alone:\n%s", tunnel)
 	}
 	// Each code as it changes, a request every 0.1 s, from its first 200
 	// until Traefik refuses: the ping's, then the 404 of a host with no

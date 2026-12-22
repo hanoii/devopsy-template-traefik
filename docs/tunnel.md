@@ -17,13 +17,14 @@ The connectors are a template of their own,
 [devopsy-template-cloudflared](https://github.com/hanoii/devopsy-template-cloudflared),
 released after this one. Traefik's side is always part of this template:
 
-- the `tunnel` entrypoint (`:8081`, plain HTTP, unpublished) and the
+- the `tunnel` entrypoint (`:8081`, or `PROXY_TUNNEL_PORT`; plain HTTP,
+  unpublished) and the
   `tunnel` network, which only Traefik and the connectors join;
 - trust of that network's subnet, which `deploy` and `restart` read from Docker.
   For requests from that subnet, Traefik takes the visitor's IP from
   `CF-Connecting-IP` (through the proxies plugin, built in: `devopsy
   proxies` lists it) and keeps the connector's `X-Forwarded-Proto:
-  https`, so applications build `https://` URLs. Requests to port 8081
+  https`, so applications build `https://` URLs. Requests to that port
   from anywhere else, such as another project's container, get a 403, so
   they cannot get round Cloudflare's rules (Access, WAF).
 

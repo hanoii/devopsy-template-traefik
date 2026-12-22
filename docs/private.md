@@ -143,6 +143,29 @@ place: with both on one `tunnel` network, each would get some of the
 connectors' requests. The cache passes `CF-Connecting-IP` on, which is the
 header to add it with.
 
+A cache in front of several servers tells them apart by the port a
+route names: `http://origin.tunnel:8081` for one server's sites,
+`http://origin.tunnel:8091` for another's. A connector for the cache's
+tunnel that runs here instead, as a standby while the cache's server
+restarts (devopsy-template-cloudflared's
+[Handover](https://github.com/hanoii/devopsy-template-cloudflared/blob/main/docs/handover.md)),
+sends this server's sites to the same port, so Traefik must listen
+there. Set it on each server whose routes name a port other than
+8081:
+
+```sh
+devopsy @vm2-traefik --vars set --show PROXY_TUNNEL_PORT   # 8091
+devopsy @vm2-traefik --release
+```
+
+Any port from 1024 to 65535 works, except 8080, 8082 and 8083, which
+Traefik's other entrypoints use. The server's own tunnel's routes then
+name that port too (`http://traefik.tunnel:8091`). Traefik listens on one
+port only, so on a server whose own tunnel already routes to 8081, its
+sites answer 502 from that release until the routes are changed in the
+dashboard: set the port before the server's own tunnel has routes, or
+change the routes right after the release.
+
 `domains` still checks such a site through Cloudflare, as a tunneled one.
 A site reached only through a proxy in front of a server without a tunnel
 is checked as a direct one, so its DNS shows the proxy's address, not this

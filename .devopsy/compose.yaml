@@ -218,13 +218,14 @@ services:
 
       # Visitors through a Cloudflare Tunnel (devopsy-template-cloudflared):
       # plain HTTP from its connectors on the tunnel network, at
-      # http://traefik.tunnel:8081. Never published. TLS ends at Cloudflare's
+      # http://traefik.tunnel:8081 (PROXY_TUNNEL_PORT, for a server whose
+      # tunnel's routes name another port). Never published. TLS ends at Cloudflare's
       # edge, so routers here get no certificate. Who may use it (the tunnel
       # network's subnet and Traefik itself), its trust (forwarded headers and
       # the visitor's IP from CF-Connecting-IP) and which entrypoints routers
       # take by default (PROXY_TUNNEL_ONLY) are in mnt/traefik.env (static_env).
       - TRAEFIK_ENTRYPOINTS_TUNNEL=true
-      - TRAEFIK_ENTRYPOINTS_TUNNEL_ADDRESS=:8081
+      - TRAEFIK_ENTRYPOINTS_TUNNEL_ADDRESS=:${PROXY_TUNNEL_PORT:-8081}
       - TRAEFIK_ENTRYPOINTS_TUNNEL_HTTP_ALIASHEADERSSTRATEGY=delete
       - TRAEFIK_ENTRYPOINTS_TUNNEL_TRANSPORT_LIFECYCLE_REQUESTACCEPTGRACETIMEOUT=${PROXY_ACCEPT_GRACE:-5s}
       - TRAEFIK_ENTRYPOINTS_TUNNEL_TRANSPORT_RESPONDINGTIMEOUTS_READTIMEOUT=${PROXY_READ_TIMEOUT-60s}

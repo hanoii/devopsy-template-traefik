@@ -421,7 +421,7 @@ if [ "$choice" = 5 ]; then
      ${green}devopsy @${server:-<server>}:own/prod --release$reset
 
   2. Its published application routes:${route:+ $green$route$reset to}
-     ${green}http://traefik.tunnel:8081$reset (type HTTP)$routes.
+     ${green}http://traefik.tunnel:$(PROXY_TUNNEL_PORT=$(current PROXY_TUNNEL_PORT) tunnel_port)$reset (type HTTP)$routes.
   3. DNS: ${route:-each name} CNAME $green<tunnel id>.cfargotunnel.com$reset, proxied
      (orange cloud). The dashboard creates it with the route, only when
      the name has no record: remove one from before (an A record to this
