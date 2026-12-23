@@ -112,7 +112,9 @@ service (profile `tools`), so the host needs no `curl` or `dig`.
 
 On a server with project users, `lib/vet` records which project each
 custom domain is, once the domain's DNS record shows it ([Project users'
-labels](vet.md#custom-domains)). `domains claims` lists that record:
+labels](vet.md#custom-domains)) or the server's admin grants it
+(`domains grant`, [Granting a domain](vet.md#granting-a-domain)).
+`domains claims` lists that record:
 
 ```sh
 devopsy @vm1-traefik domains claims
@@ -125,6 +127,8 @@ custom domains of project users (mnt/claims):
   www.example.org  blog 0123456789abcdef, waiting for older starts and other projects' containers
     starts of shop 5f3a9c1e7d2b4a60 up to generation 3
     served by devopsy-shop  shop-prod  shop-prod-web-1 (running)
+custom domains the server's admin granted, whatever their DNS records say (mnt/grants):
+  shop.example.net  shop 5f3a9c1e7d2b4a60
 project users' containers whose Traefik labels lib/vet does not take, each held as serving every custom domain:
   devopsy-news  news-prod  news-prod-web-1 (running)
 ```

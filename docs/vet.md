@@ -138,7 +138,8 @@ Any other name is a custom domain ([Custom domains](#custom-domains)).
 ## Custom domains
 
 A custom domain is served once a DNS TXT record shows that the project
-controls it:
+controls it, or once the server's admin grants it to the project
+([Granting a domain](#granting-a-domain)). The record:
 
 ```
 name:  _devopsy.shop.com
@@ -198,6 +199,41 @@ When the old project never releases again, the server's admin takes its
 containers down as the deploy user (`docker compose -p <compose name>
 down`), and the new project's next start passes.
 
+### Granting a domain
+
+The server's admin can say which project serves a custom domain, with no
+DNS record, for example for a client whose DNS someone else manages:
+
+```sh
+devopsy @vm1-traefik domains grant shop.com shop
+```
+
+`shop` is a project user of the server, added before the grant. Each name
+is granted by itself: `shop.com` and `www.shop.com` each need a grant.
+
+A grant goes before DNS. The project serves the domain from its next start
+or release, and every other project's start with it is refused, whatever
+the domain's record says. A site that already runs with the domain keeps
+serving it until it is released without it or stopped, so granting it to
+another project moves it as a changed record does
+([Moving a domain](#moving-a-domain)).
+
+```sh
+devopsy @vm1-traefik domains grant shop.com --none   # no project's
+devopsy @vm1-traefik domains grant shop.com --dns    # its record decides again
+```
+
+After `--dns`, a project that has the domain keeps it until another
+project's record shows that it controls it.
+
+A grant holds the project's id, so a project removed with `--destroy` and
+added again under the same name needs a new one. Until then the old grant
+counts for nothing, though `domains claims` still lists it: the domain's DNS
+record decides. A granted domain counts
+toward the project's limit as any other. Grants are for project users: a
+project of the deploy user's is never checked, and its site can serve any
+domain.
+
 ### The limit
 
 A project holds at most `PROXY_VET_HOSTS` custom domains (20 unless set),
@@ -217,7 +253,8 @@ once those commands have ended takes it.
 ### What the server's admin sees
 
 `domains claims` lists each project user's custom domain, the project it
-is recorded for, and the containers set to serve it, then the project
+is recorded for, and the containers set to serve it, then the domains
+granted, then the project
 users' containers whose labels the vet does not take ([Domains](domains.md#project-users-domains)).
 The vet holds such a container as serving every domain, so no project's
 new domain goes live while one exists: Traefik's `check` warns of them

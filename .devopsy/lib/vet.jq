@@ -19,6 +19,7 @@
 #
 #   bump <project> <n>
 #   write_claims <claims>   mnt/claims replaced, under the lock
+#   write_grants <grants>   mnt/grants replaced, under the lock (mode grant)
 #   say <level> <message> [<detail>...] [--fix|--hint <text> [<command>...]]...
 # and last, one of (no output is no verdict):
 #   admin            a problem only the server's admin can fix
@@ -35,14 +36,17 @@
 # says), rerun (1 in the door's rerun), dnswait and lockwait (seconds), dnsrounds (how
 # many times it asked for DNS), claims (mnt/claims as read for this
 # judgement: under the lock from phase locked on), disk (mnt/claims as it
-# is now), users (the live users, `user project id` lines), dns
+# is now), grants (mnt/grants, the domains the server's admin gave),
+# users (the live users, `user project id` lines), dns
 # (`host<TAB>curl's exit<TAB>answer` lines), containers and containers2
 # (the door's containers, as slurped objects, with havecontainers and
 # havecontainers2 true once read), counters (`project n` lines, emptied by
 # lib/vet at each read and write of mnt/claims, so every counter here was
 # read after both) and probes (`project n held|free` lines). mode claims
 # and mode failing take claims and containers, with no file, for `domains
-# claims` and Traefik's check.
+# claims` and Traefik's check. mode grant takes grants, base and what
+# `domains grant` was asked: ghost, the domain, and gproject and gid, the
+# project's (- and - for no project, both empty to remove the grant).
 #
 # A literal matcher: keys are compared as path arrays, values with ==,
 # startswith, endswith and split, characters through explode. No regex
@@ -337,6 +341,19 @@ def claimline:
   | join(" ");
 def claimstext: sort_by(.host) | map(claimline + "\n") | join("");
 
+# mnt/grants, `host project id` lines, `host - -` for a domain no project
+# may serve: an array of {host, to ({p, id}, null for no project)}; null
+# when a line is of no such form.
+def parsegrants:
+  [textlines[] | fields as $w
+    | if ($w | length) != 3 or ($w[0] | hostname | not) then null
+      elif $w[1] == "-" and $w[2] == "-" then {host: $w[0], to: null}
+      elif ($w[1] | validname) and ($w[2] | isid) then {host: $w[0], to: {p: $w[1], id: $w[2]}}
+      else null
+      end]
+  | if any(.[]; . == null) or (map(.host) | length) != (map(.host) | unique | length) then null else . end;
+def grantstext: sort_by(.host) | map("\(.host) " + (if .to == null then "- -" else "\(.to.p) \(.to.id)" end) + "\n") | join("");
+
 # The DNS answers, `host<TAB>curl's exit<TAB>the resolver's JSON` lines:
 # by host, {ok: true, values: [{v, single}]} with the TXT values
 # (type 16), v unquoted when single (one string, which alone can match),
@@ -412,6 +429,7 @@ def plural($n; $word): "\($n) \($word)\(if $n == 1 then "" else "s" end)";
 | (($a.users // "") | parseusers) as $users
 | (($a.claims // "") | parseclaims) as $claims0
 | ($a.disk // "") as $disk
+| (($a.grants // "") | parsegrants) as $grants
 | (($a.dns // "") | parsedns($dnswait)) as $dns
 | (if $a.havecontainers == "true" then ($a.containers // []) | enrich($users) else null end) as $cs
 | (if $a.havecontainers2 == "true" then ($a.containers2 // []) | enrich($users) else null end) as $cs2
@@ -420,6 +438,12 @@ def plural($n; $word): "\($n) \($word)\(if $n == 1 then "" else "s" end)";
 | {p: $project, id: $id} as $me
 | def same($x; $y): $x != null and $y != null and $x.p == $y.p and $x.id == $y.id;
   def islive($x): any(($users // [])[]; .p == $x.p and .id == $x.id);
+  # Whose the server's admin made a host: mine, other (another project's,
+  # or no project's), or none, with no grant. A grant to a project gone
+  # since is none: its id is no later project's.
+  def grantof($h):
+    (first(($grants // [])[] | select(.host == $h and (.to == null or islive(.to)))) // null) as $g
+    | if $g == null then "none" elif same($g.to; $me) then "mine" else "other" end;
   # Whether an entry has drained, for the limit's count and for the stamp
   # alike: stamped, its project's counter past its number, and no start
   # holding a generation up to it (probed only then: no start takes such
@@ -452,6 +476,7 @@ if $mode == "claims" or $mode == "failing" then
   | def container: "\(.user | shown)  \(.compose | shown)  \(.name | shown) (\(.state | statew))";
   if $mode == "failing" then $bad[] | container
   elif $claims0 == null then error("mnt/claims holds a line of no form this check writes")
+  elif $grants == null then error("mnt/grants holds a line of no form this check writes")
   else
     (if ($claims0 | length) == 0 then "no custom domain of a project user's is recorded (mnt/claims)"
      else "custom domains of project users (mnt/claims):",
@@ -461,10 +486,43 @@ if $mode == "claims" or $mode == "failing" then
           (.from[] | "    starts of \(.p) \(.id)" + (if .e == null then ", generation not read yet" else " up to generation \(.e)" end)),
           ($all[] | select(serves($h)) | "    served by \(container)" + (if .bad then " (its labels fail the check)" else "" end)))
      end),
+    (if ($grants | length) == 0 then empty
+     else "custom domains the server's admin granted, whatever their DNS records say (mnt/grants):",
+       ($grants | sort_by(.host)[] | "  \(.host)  " + (if .to == null then "no project's" else "\(.to.p) \(.to.id)" end))
+     end),
     (if ($bad | length) == 0 then empty
      else "project users' containers whose Traefik labels lib/vet does not take, each held as serving every custom domain:",
        ($bad[] | "  " + container)
      end)
+  end
+
+# `domains grant`: mnt/grants with the admin's word on one domain.
+elif $mode == "grant" then
+  ($a.ghost // "") as $h
+  | def refuse($msg; $details; $fixes): (say("error"; $msg; $details; $fixes; []) | line), "problems 1";
+  if $grants == null then refuse("this server's record of granted domains (mnt/grants) cannot be read"; ["a line of it is of no form this command writes"];
+      ["correct or remove that line by hand in Traefik's mnt/grants, a line per domain: <domain> <project> <project id>, or <domain> - - for no project"])
+  elif ($h | hostname | not) then
+    refuse("\($h | shown) is not a domain to grant"; ["a domain is lowercase letters, digits, hyphens and dots, with no wildcard: each name is granted by itself"]; [])
+  elif $base != "" and ($h == $base or ($h | endswith("." + $base))) then
+    refuse("\($h) is under this server's base domain, \($base)"; ["each environment has its own address there, and no other name is a project's"]; [])
+  # Only what parsegrants takes is written: a line it refuses would refuse
+  # every project's custom domains, and this command too.
+  elif $a.gproject != "" and $a.gproject != "-" and ((($a.gproject | validname) and ($a.gid | isid)) | not) then
+    refuse("\($h) was not granted: project \($a.gproject | shown) has no valid project id on this server"; ["devopsy keeps it in door/ids/devopsy-\($a.gproject | shown), in the deploy user's devopsy directory"];
+      ["remove that file, then run --project-users add for the project on this server, which gives it a new id"])
+  else
+    ([$grants[] | select(.host != $h)]
+      + (if $a.gproject == "" then [] elif $a.gproject == "-" then [{host: $h, to: null}] else [{host: $h, to: {p: $a.gproject, id: $a.gid}}] end)
+      | grantstext) as $text
+    | (if $text != ($a.grants // "") then "write_grants " + ($text | @sh) else empty end),
+      (say("info";
+         (if $a.gproject == "" then "\($h) is granted to no one: its DNS record decides again which project serves it"
+          elif $a.gproject == "-" then "\($h) is granted to no project: none can start or release with it"
+          else "\($h) is granted to project \($a.gproject): it serves the domain from its next release, with no DNS record" end);
+         (if $a.gproject == "" then ["a project that already has the domain keeps it until another one's DNS record shows it controls the domain"]
+          else ["a site that runs with it keeps serving it until it is released without it or stopped"] end); []; []) | line),
+      "problems 0"
   end
 else
 
@@ -666,6 +724,8 @@ else
       verdict(admin(checkname + " found no line for this project in the list of project users"; ["project \($project | shown), id \($id)"]))
     elif $claims0 == null then
       verdict(admin(checkname + " cannot read its record of custom domains (mnt/claims)"; ["a line of it is of no form it writes"]))
+    elif $grants == null then
+      verdict(admin(checkname + " cannot read its record of granted domains (mnt/grants)"; ["a line of it is of no form it writes"]))
     else
 
 # Custom domains: each host's state in mnt/claims (claims as read),
@@ -674,7 +734,7 @@ else
       def states($cl):
         ($cl | byhost) as $by
         | [$H[] as $h | $by[$h] as $l
-           | {host: $h, line: $l,
+           | {host: $h, line: $l, grant: grantof($h),
               st: (if $l == null then "free" elif $l.holder == null then "tomb"
                    elif same($l.holder; $me) then (if $l.waiting then "minewait" else "mine" end)
                    elif islive($l.holder) then "other" else "stale" end)}];
@@ -742,12 +802,14 @@ else
             (if $over then ($H + otherenvs($cl)) | uniq else null end) as $needed
             | if ($NH | length) > 0 and $needed != null and ($needed | length) > $capn then {msgs: [capmsg($cl; $needed; $phase == "look")]}
               else
-                [$NH[] | select(. as $h | $dns | has($h) | not)] as $missing
+                [$NH[] | select(grantof(.) == "none") | select(. as $h | $dns | has($h) | not)] as $missing
                 | if ($missing | length) > 0 and $dnsrounds < 2 then {next: (["dns"] + $missing)}
                   else
                     full($cl; $mine; [$hs[] | . + {o: (
-                       if .st == "mine" then "ok"
+                       if .grant == "other" then "denied"
+                       elif .st == "mine" then "ok"
                        elif .st == "minewait" then "wait"
+                       elif .grant == "mine" then (if .st == "other" then "move" else "claim" end)
                        elif (.host as $h | $dns | has($h) | not) then "changed"
                        elif ($dns[.host].ok | not) then (if $dns[.host].status then "dnsdomain" else "dnsfail" end)
                        elif proved(.) then (if .st == "other" then "move" else "claim" end)
@@ -769,7 +831,7 @@ else
           | .holder as $o | .from |= map(select(same(.; $o) | not)) | .passed |= map(select(same(.; $o) | not)))
         | map(select(.holder != null or (.from | length) > 0));
 
-      # The claims after the plan: taken on a proof, the old holder's entry
+      # The claims after the plan: taken on a proof or a grant, the old holder's entry
       # appended unstamped and the old holder kept among those the host
       # passed from, the tombstone's entries kept; over the cap, the
       # project's claims the file and its other environments do not serve
@@ -807,10 +869,12 @@ else
         def of($o): [$p.hosts[] | select(.o == $o) | .host];
         def who($ps): if ($ps | length) == 1 then "project \($ps[0])" else "projects \($ps | andlist)" end;
         def verified($h): "\($h) is verified as this project's, and nothing has to change for it in this project";
-        [$p.hosts[] | select($done and .o == "claim") | say("info"; "\(.host) is verified as this project's: keep its DNS record as long as the site uses the domain"; []; []; [])]
+        [$p.hosts[] | select($done and .o == "claim") | say("info"; (if .grant == "mine" then "\(.host) is this project's, as this server's admin granted it"
+            else "\(.host) is verified as this project's: keep its DNS record as long as the site uses the domain" end); []; []; [])]
         + [$p.hosts[] | select($done and .o == "move") | say("info"; "\(.host) is now this project's, taken over from project \(.line.holder.p)"; []; []; [])]
         + [$drops[] | say("warning"; "\(.) is no longer kept for this project: no environment serves it, and the project is at this server's limit of \(plural($capn; "domain"))";
-            ["it is verified again by its DNS record the next time an environment uses it"]; []; [])]
+            [if grantof(.) == "mine" then "it is this project's again the next time an environment uses it"
+             else "it is verified again by its DNS record the next time an environment uses it" end]; []; [])]
         + (of("unverified") as $hs | if ($hs | length) == 0 then [] else ($hs | length > 1) as $many | [error(
             "\($hs | andlist) \(if $many then "are" else "is" end) not verified as this project's yet";
             ([$hs[] | at(.)[]] | uniq) + ["this server serves a custom domain once a DNS record shows the project controls it, one record per name"]
@@ -837,6 +901,12 @@ else
             [fix("remove \($h) from this environment (PROXY_DOMAINS in a devopsy template, else the label's rule) and release"),
              fix(if $both then "if the domain is still this project's, remove every other TXT record at _devopsy.\($h), keeping the one that holds \($id), and try again"
                  else "if the domain is still this project's, set the TXT record at _devopsy.\($h) back to \($id) and try again" end)]; [])]
+        + (of("denied") as $hs | if ($hs | length) == 0 then [] else ($hs | length > 1) as $many | [error(
+            "\($hs | andlist) \(if $many then "are" else "is" end) not this project's to serve on this server";
+            ([$hs[] | at(.)[]] | uniq) + ["this server's admin decides which project serves \(if $many then "them" else "it" end), whatever \(if $many then "their DNS records say" else "its DNS record says" end)",
+              "a site that already serves \(if $many then "them" else "it" end) keeps running, but nothing of this environment starts again with \(if $many then "them" else "it" end): no release, no rollback"];
+            [fix("remove \($hs | andlist) from this environment (PROXY_DOMAINS in a devopsy template, else the label's rule) and release"),
+             fix("if \(if $many then "the domains are" else "the domain is" end) this project's, ask the server's admin to grant \(if $many then "them" else "it" end) to project \($project)")]; [])] end)
         # For now: the limit counting what the project let go, a start of
         # another project's begun before, another's containers serving the
         # host, the DNS, the claims changing, the lock.
@@ -845,7 +915,8 @@ else
             | [error("\($hs | andlist) cannot go live here yet: the project is at this server's limit of \(plural($capn; "domain")), counting \(plural($let | length; "domain")) it let go";
                 [(if ($let | length) == 1 then "the domain it let go counts until every command of the project's begun before then has ended, the one that let it go included: "
                   else "the domains it let go count until every command of the project's begun before then has ended, the one that let them go included: " end) + ($let | few),
-                 "\($hs | andlist) \(if $many then "have their DNS records" else "has its DNS record" end) in place, and nothing has to change for \(if $many then "them" else "it" end) in this project",
+                 "\($hs | andlist) \(if any($hs[]; grantof(.) == "mine") then (if $many then "are" else "is" end) + " verified as this project's"
+                    elif $many then "have their DNS records in place" else "has its DNS record in place" end), and nothing has to change for \(if $many then "them" else "it" end) in this project",
                  "try again once those commands have ended, usually within minutes: trying again does no harm"]; []; []) | fornow] end)
         + [$reasons[] | select(.held) | .host as $h | error(
             "\($h) cannot go live here yet: \(who(.held)) \(if (.held | length) == 1 then "is" else "are each" end) in the middle of a command begun before the domain became this project's";
@@ -919,7 +990,8 @@ else
       # failing the label-shape check serving every host.
       def stamp($p; $pl):
         $pl.claims as $c
-        | def mywait: same(.holder; $me) and .waiting and (.host | inH);
+        | [$p.hosts[] | select(.o == "denied") | .host] as $denied
+        | def mywait: same(.holder; $me) and .waiting and (.host | inH) and (.host as $h | any($denied[]; . == $h) | not);
           # Stamped with the counters read so far, an entry whose counter
           # is not read yet left unstamped, so asks reads it first.
           [$c[] | .from |= map(if .e == null then .e = $C[.p] else . end)] as $s

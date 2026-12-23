@@ -1,7 +1,8 @@
 #!/bin/sh
-## Description: DNS, certificate and next step per host this Traefik routes (domains [<compose project>] [--retry] | domains claims)
+## Description: DNS, certificate and next step per host this Traefik routes (domains [<compose project>] [--retry] | domains claims | domains grant <domain> <project>)
 # devopsy @<server>-traefik domains [<compose project>] [--retry]
 # devopsy @<server>-traefik domains claims
+# devopsy @<server>-traefik domains grant <domain> <project> | --none | --dns
 #
 # For a compose project (like whoami-prod), the hosts its running containers'
 # Traefik rules name; without one, every host Traefik routes and its
@@ -21,6 +22,13 @@
 # claims: project users' custom domains, as lib/vet records which project
 # each is (mnt/claims), with the containers serving each, and their
 # containers whose Traefik labels lib/vet does not take (docs/vet.md).
+#
+# grant: whose a project users' custom domain is, on the server's admin's
+# word, with no DNS record (mnt/grants, docs/vet.md).
+#
+#   <project>  the domain is this project's
+#   --none     the domain is no project's
+#   --dns      no grant: the domain's DNS record decides, as without one
 set -eu
 # Hosts like *.example.org are words, never file patterns.
 set -f
@@ -29,11 +37,15 @@ set -f
 project=
 retry=0
 [ "$*" != claims ] || exec "$dir/lib/vet" --claims
+if [ "${1:-}" = grant ] && [ "${2:-}" != -h ] && [ "${2:-}" != --help ]; then
+  shift
+  exec "$dir/lib/vet" --grant "$@"
+fi
 for a in "$@"; do
   case $a in
     --retry) retry=1 ;;
     -h | --help)
-      sed -n '3,23p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '3,31p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     -*) die "usage: domains [<compose project>] [--retry]" ;;
