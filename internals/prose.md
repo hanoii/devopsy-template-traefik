@@ -13,3 +13,5 @@ The rules for text a user reads: an info line, an error, a warning, a hint, help
 - A fix that has its reader edit what they typed names the word to change, as typed (for example "in place of devopsy-shop"), and says where it goes only when there is no such word.
 - Text names a person by their role (for example the server's admin), never by what they hold or may do (for example whoever holds the deploy user's key).
 - Text names each thing rather than pointing back to it through a chain of "its" (for example "its public half", "its address").
+- Text names who acts and on what, with no "it" that could be two things (for example "the backup keeps the old key until the server restarts", not "it keeps it until it restarts").
+- Messages for opposite outcomes differ in their main word (for example "paused" and "deleted", not "no longer active" and "not active anymore").
