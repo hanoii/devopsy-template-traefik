@@ -38,13 +38,13 @@
 - Say what a run did (info, warnings) only once written, and in a run that asks to be run again nothing else: the door runs it again, and that run says the rest.
 - Never ask to be run again in the door's rerun (`DEVOPSY_DOOR_RERUN=1`), which says its errors and ends with `fornow` or `problems` as they are, a bump still to come said as a command of that project's begun before: the door runs a vet again once only, and a refusal that says nothing leaves the project user with no reason.
 - Give `domains claims` (`lib/vet --claims`) and `check` (`lib/vet --failing`, `warn_unvetted`) the same jq as a start, the containers by their user: the live users are the door's.
-
 - Read a grant (`mnt/grants`, `host project id` lines, `host - -` for no project) before the claim and before DNS: a host granted to the asker is proved with no lookup, and one granted to another live project, or to none, is refused whatever the claim or the record says.
 - Never let a grant write `mnt/claims`: a move on a grant is the asker's own start's, with its stamp, bump and wait on the old holder's containers, since those guard against what the old holder runs, not how the host was proved.
 - Take a grant whose `project id` is no live user's as no grant: the id is the destroyed project's, and a later one of the same name is granted nothing.
 - Write and read `mnt/grants` under `mnt/claims.lock` when a start takes a host: a grant made between a start's proof and its write would otherwise be missed.
 - Leave out of the stamp's clear a `waiting` line whose host is granted away: it would go live for a project the admin refused.
-- Read the project's id for `domains grant` where devopsy keeps it (`door/ids/` in the deploy user's config directory): the door's list of live users is there only during a start.
+- Read the project's id for `domains grant` where devopsy keeps it (`door/ids/` under `DEVOPSY_HOME`, else in the deploy user's config directory): the door's list of live users is there only during a start.
+- Write a grant only when the predicates that read `mnt/grants` take it: a line they refuse stops every project's start with a custom domain, and `domains grant` itself.
 
 ## Its program
 

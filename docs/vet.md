@@ -227,7 +227,9 @@ After `--dns`, a project that has the domain keeps it until another
 project's record shows that it controls it.
 
 A grant holds the project's id, so a project removed with `--destroy` and
-added again under the same name needs a new one. A granted domain counts
+added again under the same name needs a new one. Until then the old grant
+counts for nothing, though `domains claims` still lists it: the domain's DNS
+record decides. A granted domain counts
 toward the project's limit as any other. Grants are for project users: a
 project of the deploy user's is never checked, and its site can serve any
 domain.

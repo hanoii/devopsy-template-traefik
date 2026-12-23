@@ -500,11 +500,17 @@ if $mode == "claims" or $mode == "failing" then
 elif $mode == "grant" then
   ($a.ghost // "") as $h
   | def refuse($msg; $details; $fixes): (say("error"; $msg; $details; $fixes; []) | line), "problems 1";
-  if $grants == null then refuse("this server's record of granted domains (mnt/grants) cannot be read"; ["a line of it is of no form this command writes"]; [])
+  if $grants == null then refuse("this server's record of granted domains (mnt/grants) cannot be read"; ["a line of it is of no form this command writes"];
+      ["correct or remove that line by hand in Traefik's mnt/grants, a line per domain: <domain> <project> <project id>, or <domain> - - for no project"])
   elif ($h | hostname | not) then
     refuse("\($h | shown) is not a domain to grant"; ["a domain is lowercase letters, digits, hyphens and dots, with no wildcard: each name is granted by itself"]; [])
   elif $base != "" and ($h == $base or ($h | endswith("." + $base))) then
     refuse("\($h) is under this server's base domain, \($base)"; ["each environment has its own address there, and no other name is a project's"]; [])
+  # Only what parsegrants takes is written: a line it refuses would refuse
+  # every project's custom domains, and this command too.
+  elif $a.gproject != "" and $a.gproject != "-" and ((($a.gproject | validname) and ($a.gid | isid)) | not) then
+    refuse("\($h) was not granted: project \($a.gproject | shown) has no valid project id on this server"; ["devopsy keeps it in door/ids/devopsy-\($a.gproject | shown), in the deploy user's devopsy directory"];
+      ["remove that file, then run --project-users add for the project on this server, which gives it a new id"])
   else
     ([$grants[] | select(.host != $h)]
       + (if $a.gproject == "" then [] elif $a.gproject == "-" then [{host: $h, to: null}] else [{host: $h, to: {p: $a.gproject, id: $a.gid}}] end)

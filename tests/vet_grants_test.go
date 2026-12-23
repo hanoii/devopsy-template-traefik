@@ -139,14 +139,9 @@ func grantProject(t *testing.T, name, idDir, id string) (host, string) {
 	return h, dir
 }
 
-// Bug: `domains grant` writes whatever the project's id file holds, never
-// checked as an id (lib/vet's --grant, lib/vet.jq's mode grant), so an id
-// file that holds no id (devopsy-cli's docs/project-users.md: "an id file
-// that holds no id of that form is an error") leaves a line in mnt/grants
-// that neither a start nor `domains grant` reads again: every project's
-// start with a custom domain is refused as the admin's, and `domains grant
-// --dns` cannot take the line out. A grant that cannot be read back must
-// be refused, mnt/grants left as it was.
+// `domains grant` refuses a project whose id file holds no id, and leaves
+// mnt/grants as it was: a line that cannot be read back would refuse every
+// project's start with a custom domain, and `domains grant --dns` too.
 func TestVetGrantRefusesAnIDOfNoForm(t *testing.T) {
 	for name, id := range map[string]string{"empty": "", "short": "5f3a9c1e7d2b4a6\n", "two lines": shopID + "\nother.example.net app " + shopID + "\n"} {
 		t.Run(name, func(t *testing.T) {
@@ -165,12 +160,8 @@ func TestVetGrantRefusesAnIDOfNoForm(t *testing.T) {
 	}
 }
 
-// Bug: `domains grant` reads the project's id under XDG_CONFIG_HOME or
-// ~/.config alone (lib/vet's --grant), while devopsy keeps the door's
-// directory under DEVOPSY_HOME first (devopsy-cli's doorDirShell,
-// internal/remote/keys.go), so on a server whose deploy user sets
-// DEVOPSY_HOME no project can be granted a domain, or a grant takes an id
-// left under ~/.config.
+// `domains grant` reads the project's id where devopsy keeps it, under
+// DEVOPSY_HOME when the deploy user sets it.
 func TestVetGrantReadsTheIDUnderDevopsyHome(t *testing.T) {
 	h, dir := grantProject(t, "vetgranthome", "/home/devopsy/devopsy-home/door/ids", shopID)
 	_, said, code := h.run(dir, map[string]string{"DEVOPSY_HOME": "/home/devopsy/devopsy-home"}, "", `.devopsy/lib/vet --grant granted.example.net app`)
@@ -209,5 +200,18 @@ for i in 1 2 3 4 5 6 7 8; do devopsy domains grant "d$i.example.net" app >/dev/n
 	}
 	if got := h.sh(dir, nil, `cat .devopsy/mnt/grants`); got != want {
 		t.Errorf("mnt/grants after 8 grants at once:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// `lib/vet --failing`, which Traefik's check runs at each release, needs no
+// mnt/grants: one that cannot be read fails `domains claims` alone.
+func TestVetFailingNeedsNoGrants(t *testing.T) {
+	h, dir := project(t, "vetgrantfailing", map[string]string{"PROXY_BASE_DOMAIN": "vm1.example.com"})
+	h.sh(dir, nil, `devopsy t vet_settings; mkdir .devopsy/mnt/grants`)
+	if _, said, code := h.run(dir, nil, "", `.devopsy/lib/vet --failing`); code != 0 {
+		t.Errorf("lib/vet --failing with mnt/grants unreadable: exit %d: %s", code, said)
+	}
+	if _, said, code := h.run(dir, nil, "", `.devopsy/lib/vet --claims`); code != 2 || !strings.Contains(said, "granted domains") {
+		t.Errorf("lib/vet --claims with mnt/grants unreadable: exit %d: %s", code, said)
 	}
 }

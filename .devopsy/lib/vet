@@ -156,7 +156,10 @@ case ${1:-} in
   --claims | --failing)
     containers "$t/containers"
     read_claims
-    read_grants
+    # The label-shape check names no grant: one that cannot be read never
+    # fails Traefik's own release.
+    : >"$t/grants"
+    [ "$1" = --failing ] || read_grants
     jq -n -r -f "$lib/vet.jq" --arg mode "${1#--}" --rawfile claims "$t/claims" --rawfile grants "$t/grants" --slurpfile containers "$t/containers" 2>"$t/jqerr" ||
       for_admin "$checkname could not list its record of custom domains" "$(cat "$t/jqerr")"
     exit 0
@@ -171,7 +174,13 @@ case ${1:-} in
       --dns) gproject= ;;
       '' | *[!a-z0-9-]* | -*) for_admin "usage: domains grant <domain> <project> | --none | --dns" ;;
       *)
-        fetch "${XDG_CONFIG_HOME:-${HOME:?}/.config}/devopsy/door/ids/devopsy-$3" "$t/id" "the id of the project $3" ||
+        # The door's directory by devopsy's own rule (its DoorDir).
+        if [ -n "${DEVOPSY_HOME:-}" ]; then
+          door=$DEVOPSY_HOME/door
+        else
+          door=${XDG_CONFIG_HOME:-${HOME:?}/.config}/devopsy/door
+        fi
+        fetch "$door/ids/devopsy-$3" "$t/id" "the id of the project $3" ||
           for_admin "no project user on this server is the project $3's, or it has no project id yet" \
             "devopsy @<server> --project-users lists them" \
             --fix "run --project-users add for the project $3 on this server, which makes it, or gives it its id"
