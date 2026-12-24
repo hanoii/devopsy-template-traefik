@@ -522,20 +522,20 @@ elif $mode == "grant" then
           "problems 0";
     if $a.gact == "grant" then
       done(drop + [{host: $h, to: {p: $a.gproject, id: $a.gid}}]; "\($h) is granted to project \($a.gproject), no TXT record needed";
-        ["\($a.gproject) gets it on its next reload or release with the domain",
-         "if another project uses the domain now, it needs to be released without it first"]; [])
+        ["\($a.gproject) can now use the domain in its Traefik labels: its next reload or release will route the domain to it",
+         "if another project uses the domain now, remove it from that project's Traefik labels and release that project first"]; [])
     elif $a.gact == "block" then
       done(drop + [{host: $h, to: null}]; "\($h) is blocked: project users cannot reload or release with it";
-        ["a site using the domain now keeps running, but its next release needs to be without it"];
+        ["a site using the domain now keeps running, but its next reload or release will fail unless the domain is removed from its Traefik labels"];
         [fix("to undo it, run domains unblock \($h), or grant the domain to a project")])
     elif $a.gact == "unblock" then
       if $g == null then refuse("\($h) is not blocked"; []; [])
-      elif $g.to != null then refuse("\($h) is not blocked: it is granted to project \($g.to.p)"; []; ["to take it back from \($g.to.p), run domains revoke \($h)"])
+      elif $g.to != null then refuse("\($h) is not blocked: it is granted to project \($g.to.p)"; []; ["run domains revoke \($h)"])
       else done(drop; "\($h) is no longer blocked: its TXT record decides which project can use it";
         ["a project that already has the domain keeps it until the TXT record names another project"]; [])
       end
     elif $g == null then refuse("\($h) is not granted to any project"; []; [])
-    elif $g.to == null then refuse("\($h) is not granted to any project: it is blocked"; []; ["to unblock it, run domains unblock \($h)"])
+    elif $g.to == null then refuse("\($h) is not granted to any project: it is blocked"; []; ["run domains unblock \($h)"])
     elif $claims0 == null then refuse("this server's record of custom domains (mnt/claims) cannot be read"; ["a line of it is of no form it writes"]; [])
     else
       # The project's claim goes as the limit drops one: a tombstone with
@@ -547,7 +547,7 @@ elif $mode == "grant" then
         | claimstext) as $cl
       | (if $cl != ($claims0 | claimstext) then "write_claims " + ($cl | @sh) else empty end),
         done(drop; "\($h) is no longer granted to project \($g.to.p)";
-          ["its site keeps running, but \($g.to.p) needs the TXT record for its next reload or release with the domain"]; [])
+          ["its site keeps running, but \($g.to.p)'s next reload or release will fail unless the domain has its TXT record or is removed from \($g.to.p)'s Traefik labels"]; [])
     end
   end
 else

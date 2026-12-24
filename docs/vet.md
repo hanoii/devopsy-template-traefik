@@ -212,12 +212,13 @@ devopsy @vm1-traefik domains grant shop.com shop
 `shop` is a project user of the server, added before the grant. Each name
 is granted by itself: `shop.com` and `www.shop.com` each need a grant.
 
-A grant goes before the TXT record. The project gets the domain on its next
-reload or release with it, and every other project's reload or release with
-the domain is refused, whatever the record says. If another project uses
-the domain now, its site keeps running, and that project needs to be
-released without the domain first, as when a changed record moves it
-([Moving a domain](#moving-a-domain)).
+A grant goes before the TXT record. The project can use the domain in its
+Traefik labels, and its next reload or release will route the domain to it.
+Every other project's reload or release with the domain is refused, whatever
+the record says. If another project uses
+the domain now, its site keeps running: remove the domain from that
+project's Traefik labels and release that project first, as when a changed
+record moves it ([Moving a domain](#moving-a-domain)).
 
 To take the domain back:
 
@@ -225,8 +226,9 @@ To take the domain back:
 devopsy @vm1-traefik domains revoke shop.com
 ```
 
-The project's site keeps running, but the project needs the TXT record for
-its next reload or release with the domain, as if it had never had it.
+The project's site keeps running, but the project's next reload or release
+will fail unless the domain has its TXT record or is removed from the
+project's Traefik labels, as if the project had never had the domain.
 
 ### Blocking a domain
 
@@ -237,8 +239,8 @@ devopsy @vm1-traefik domains unblock shop.com
 
 While a domain is blocked, no project user can reload or release with
 it, whatever its TXT record says. A site using it keeps running, but its next
-release needs to be without it. A grant to a project also
-removes the block.
+reload or release will fail unless the domain is removed from its Traefik
+labels. A grant to a project also removes the block.
 
 After `unblock`, a project that already had the domain has it again, until
 the TXT record names another project.
@@ -279,7 +281,8 @@ The vet holds such a container as serving every domain, so no project's
 new domain goes live while one exists: Traefik's `check` warns of them
 at every release.
 
-No command removes a recorded domain. `mnt/claims` is the vet's alone;
+No command but `domains revoke` removes a recorded domain, and only the one
+it takes back. `mnt/claims` is the vet's alone;
 deleting it while no project user's command is starting containers
 resets it safely, and each project verifies its domains again by their
 records.
