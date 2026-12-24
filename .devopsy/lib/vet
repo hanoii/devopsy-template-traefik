@@ -82,11 +82,17 @@ fi
 # What only the admin can fix: said, then exit 2, so the door adds its
 # code for the project user to pass on. Without devopsy to say it with,
 # a line of the same form. An empty detail, what a tool that failed
-# saying nothing said, is left out.
+# saying nothing said, is left out, and so is a remedy (--fix on) in a
+# check the door runs, whose reader is a project user: only the admin,
+# running `domains`, can use it.
+bydoor=false
+[ $# -gt 0 ] || bydoor=true
 for_admin() {
   n=$#
+  keep=true
   while [ "$n" -gt 0 ]; do
-    [ -z "$1" ] || set -- "$@" "$1"
+    [ "$1" != --fix ] || [ "$bydoor" = false ] || keep=false
+    [ -z "$1" ] || [ "$keep" = false ] || set -- "$@" "$1"
     shift
     n=$((n - 1))
   done

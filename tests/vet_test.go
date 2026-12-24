@@ -187,7 +187,7 @@ func TestVetLabels(t *testing.T) {
 	add("the address with no base domain", base(nil), "shop-prod.vm1.example.com is not verified as this project's yet")
 	cases[len(cases)-1].base = ""
 	add("a custom domain with no id", base(map[string]any{r + "rule": "Host(`shop.example.net`)"}),
-		"this server's check of the project's Traefik labels needs the project's id, which it has none of yet", "admin")
+		"this server's check of the project's Traefik labels needs the id of the project shop, which has none on this server", "admin")
 	cases[len(cases)-1].id = ""
 
 	// Values: the server's entrypoints and resolvers, numbers, the forms
@@ -375,7 +375,8 @@ func TestVetSettings(t *testing.T) {
 // lib/vet as the door runs it: the file on stdin, its verdict in its exit,
 // only a problems line on stdout, and its messages said through
 // devopsy's --say, each laid out as devopsy's own lines; what the admin
-// must fix exits 2, with nothing on stdout; a closed stdout leaves
+// must fix exits 2, with nothing on stdout and no fix, which the project
+// user could not use; a closed stdout leaves
 // nothing of the file on disk.
 func TestVetScript(t *testing.T) {
 	h, dir := project(t, "vet", map[string]string{"PROXY_BASE_DOMAIN": "vm1.example.com"})
@@ -454,16 +455,15 @@ devopsy: | the labels a project may set: https://github.com/hanoii/devopsy-templ
 	admin := func(what string, env map[string]string, stdin string) {
 		t.Helper()
 		out, said, code := vet(env, stdin)
-		if code != 2 || out != "" || !strings.HasPrefix(said, "devopsy: error: ") {
+		if code != 2 || out != "" || !strings.HasPrefix(said, "devopsy: error: ") || strings.Contains(said, "to fix it") {
 			t.Errorf("%s: exit %d, stdout %q, stderr:\n%s", what, code, out, said)
 		}
 	}
 	admin("no id", noID, custom)
-	// The fix names the project as --project-users add takes it (shop),
-	// never the compose file's name (shop-prod), so the admin's command,
-	// copied, names a project that exists.
-	if _, said, _ := vet(noID, custom); !strings.Contains(said, "--project-users add for the project shop again") {
-		t.Errorf("no id, the fix not naming the project shop:\n%s", said)
+	// It names the project as --project-users add takes it (shop), never the
+	// compose file's name (shop-prod), for the admin it is passed on to.
+	if _, said, _ := vet(noID, custom); !strings.Contains(said, "needs the id of the project shop, which has none on this server\n") {
+		t.Errorf("no id, not naming the project shop:\n%s", said)
 	}
 	admin("no live users", door, custom)
 	admin("an id of no form", map[string]string{"DEVOPSY_DOOR_JOINABLE": "traefik", "DEVOPSY_DOOR_PROJECT_ID": "5f3a9c1e"}, refused)
@@ -484,6 +484,10 @@ devopsy: | the labels a project may set: https://github.com/hanoii/devopsy-templ
 		t.Fatalf("%v: %s", err, out)
 	}
 	admin("jq gone", door, refused)
+	// The admin's own command keeps the fix.
+	if _, said, code := h.run(dir, nil, "", `devopsy domains block shop.example.net`); code != 2 || !strings.Contains(said, "install jq on this server") {
+		t.Errorf("domains block with jq gone: exit %d:\n%s", code, said)
+	}
 }
 
 // The projects of the vet's cases and their ids, all live users.
@@ -1973,12 +1977,6 @@ devopsy: | this says nothing about this project: try again in a minute, which do
 	vet("a container of no project user's", shop, file("shop-prod", "stray.example.net"), 2, "", `devopsy: stray.example.net is verified as this project's: keep its DNS record as long as the site uses the domain
 devopsy: error: stray.example.net cannot be verified for now: the server's admin has to look at another project's containers first
 devopsy: | this says nothing about the domain or this project
-devopsy: | for the server's admin: devopsy-gone, whose containers are set to serve stray.example.net, has no line in the list of project users, so it has no project id yet or is no project user any more
-devopsy: | gone-prod: vd-gone-web (running), user devopsy-gone
-devopsy: | to fix it, do one of these:
-devopsy: | 1. if devopsy-gone is a project user with no project id yet, run --project-users add again on this server for its project, which gives it one
-devopsy: | 2. if devopsy-gone is no project user any more, take its containers down, as the deploy user:
-devopsy: |    $ docker compose -p gone-prod down
 `)
 	h.sh("/", nil, `docker rm -f vd-gone-web >/dev/null`)
 	vet("that container gone", shop, file("shop-prod", "stray.example.net"), 0, "", "")
@@ -2046,6 +2044,14 @@ devopsy: | 2. if the domain is this project's, ask the server's admin to grant i
 	_, said, code := h.run(dir, nil, "", `devopsy domains block "$1"`, granted)
 	if code != 0 {
 		t.Fatalf("domains block: exit %d: %s", code, said)
+	}
+	// The block drops the grant: it says so, and offers it again by its project.
+	offers(said, "domains unblock "+granted, "domains grant "+granted+" shop")
+	if !strings.Contains(said, "devopsy: | its grant to project shop is removed\n") {
+		t.Errorf("a block of a granted domain does not say the grant is gone:\n%s", said)
+	}
+	if _, said, _ = h.run(dir, nil, "", `devopsy domains block "$1"`, granted); strings.Contains(said, "grant to project") {
+		t.Errorf("a block of a blocked domain says a grant is gone:\n%s", said)
 	}
 	offers(said, "domains unblock "+granted, "domains grant "+granted+" {project}")
 	vet("a blocked domain", shop, file("shop-prod", granted), 1, "problems 1\n", "")

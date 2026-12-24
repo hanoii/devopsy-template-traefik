@@ -528,17 +528,19 @@ elif $mode == "grant" then
         ["\($a.gproject) can now use the domain in its Traefik labels: its next reload or release will route the domain to it",
          "if another project uses the domain now, remove it from that project's Traefik labels and release that project first"]; [])
     elif $a.gact == "block" then
-      done(drop + [{host: $h, to: null}]; "\($h) is blocked: project users cannot reload or release with it";
-        ["a site using the domain now keeps running, but its next reload or release will fail unless the domain is removed from its Traefik labels"];
-        [domains("to unblock it:"; "unblock \($h)"), domains("to let one project use it, with the project's name in place of {project}:"; "grant \($h) {project}")])
+      ($g.to.p // null) as $was
+      | done(drop + [{host: $h, to: null}]; "\($h) is blocked: project users cannot reload or release with it";
+        (if $was == null then [] else ["its grant to project \($was) is removed"] end) + ["a site using the domain now keeps running, but its next reload or release will fail unless the domain is removed from its Traefik labels"];
+        [domains("to unblock it:"; "unblock \($h)"), if $was == null then domains("to let one project use it instead, with the project's name in place of {project}:"; "grant \($h) {project}")
+          else domains("to grant it to \($was) again instead:"; "grant \($h) \($was)") end])
     elif $a.gact == "unblock" then
       if $g == null then refuse("\($h) is not blocked"; []; [])
-      elif $g.to != null then refuse("\($h) is not blocked: it is granted to project \($g.to.p)"; []; [domains("to revoke the grant instead:"; "revoke \($h)")])
+      elif $g.to != null then refuse("\($h) is not blocked: it is granted to project \($g.to.p)"; []; [domains(""; "revoke \($h)")])
       else done(drop; "\($h) is no longer blocked: its TXT record decides which project can use it";
         ["a project that already has the domain keeps it until the TXT record names another project"]; [])
       end
     elif $g == null then refuse("\($h) is not granted to any project"; []; [])
-    elif $g.to == null then refuse("\($h) is not granted to any project: it is blocked"; []; [domains("to unblock it instead:"; "unblock \($h)")])
+    elif $g.to == null then refuse("\($h) is not granted to any project: it is blocked"; []; [domains(""; "unblock \($h)")])
     elif $claims0 == null then refuse("this server's record of custom domains (mnt/claims) cannot be read"; ["a line of it is of no form it writes"]; [])
     else
       # The project's claim goes as the limit drops one: a tombstone with
@@ -744,9 +746,8 @@ else
       def checkname: $a.checkname // "";
     if ($H | length) == 0 then verdict({msgs: $labelmsgs})
     elif ($id | isid | not) then
-      verdict({msgs: ($labelmsgs + [error(checkname + " needs the project's id, which it has none of yet";
-        ["it is the value of the DNS record that verifies a custom domain (\($H | andlist))"];
-        [fix("run --project-users add for the project \($project | shown) again on this server: it gives a project with no id its id")]; []) | foradmin]), admin: true})
+      verdict(admin(checkname + " needs the id of the project \($project | shown), which has none on this server";
+        ["the id is the value of the DNS record that verifies \(if ($H | length) > 1 then "each" else "a" end) custom domain (\($H | andlist))"]))
     elif $a.users == null then "next users"
     elif $users == null then verdict(admin(checkname + " cannot read the list of project users"; ["a line of it is of no form it knows"]))
     elif any($users[]; same(.; $me)) | not then
@@ -972,22 +973,12 @@ else
         # The admin's: a container failing the label-shape check, which
         # serves every host, or one of a user the live users leave out (one
         # removed with its containers left, or made before project ids),
-        # which no project's release ever takes down.
+        # which no project's release ever takes down. Whose they are is for
+        # the admin alone, who finds them in `domains claims`.
         + ([$reasons[] | select(.bad or .strays != null)] as $rs | if ($rs | length) == 0 then [] else
             [$rs[].host] as $hs
-            | ([$rs[] | .strays // [] | .[]] | unique_by(.name)) as $ss
-            | ([$ss[] | .user | shown] | unique) as $us
-            | (($us | length) > 1) as $many
             | [error("\($hs | andlist) cannot be verified for now: the server's admin has to look at another project's containers first";
-                ["this says nothing about the domain\(if ($hs | length) > 1 then "s" else "" end) or this project"]
-                  + (if ($us | length) == 0 then [] else
-                      ["for the server's admin: \($us | andlist), whose containers are set to serve \([$rs[] | select(.strays != null) | .host] | andlist), "
-                        + "\(if $many then "have" else "has" end) no line in the list of project users, so \(if $many then "each" else "it" end) has no project id yet or is no project user any more"]
-                      + [$ss[] | "\(.compose | shown): \(.name | shown) (\(.state | statew)), user \(.user | shown)"] end);
-                (if ($us | length) == 0 then [] else
-                  [fix("if \($us | andlist) \(if $many then "are project users" else "is a project user" end) with no project id yet, run --project-users add again on this server for \(if $many then "each one's" else "its" end) project, which gives it one"),
-                   {text: "if \($us | andlist) \(if $many then "are" else "is" end) no project user any more, take \(if $many then "their" else "its" end) containers down, as the deploy user:",
-                    cmds: ([$ss[] | .compose] | unique | map("docker compose -p \(.) down"))}] end); []) | foradmin] end)
+                ["this says nothing about the domain\(if ($hs | length) > 1 then "s" else "" end) or this project"]; []; []) | foradmin] end)
         + (of("dnsfail") as $hs | if ($hs | length) == 0 then [] else [error(
             "\($hs | andlist) could not be verified for now: the server's DNS lookup failed";
             [$hs[] | "it asked for the TXT record at _devopsy.\(.) and got no answer (\($dns[.].why))"]

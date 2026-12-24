@@ -324,10 +324,16 @@ the domain, the limit counting domains the project let go, the check
 busy with other projects) says so, and the door's last line then says to
 try again instead of counting problems: trying again does no harm.
 
-What only the server's admin can fix (no `jq` or `flock` on the host,
-`mnt/vet/` unreadable, a project with no id yet, Traefik's `curl` image
-missing, another project's container whose labels the vet does not take
-or whose user is not in the list of project users)
-is said for the admin, followed by devopsy's code for the project user to
-pass on
+A refusal for something only the server's admin can fix says what is
+wrong, then devopsy's code to report to the admin
 ([W0011](https://github.com/hanoii/devopsy-cli/blob/main/docs/codes.md#w0011-and-w0012)).
+It offers no fix, since the project user can apply none. For the admin,
+the refusals with a known fix:
+
+| The refusal says | What to do |
+| --- | --- |
+| the check needs `jq` or `flock` | install it on the server (in Debian, `jq` is in the package `jq` and `flock` in `util-linux`) |
+| the check cannot read its settings | release Traefik again, or `--reload` it: Traefik's deploy writes them |
+| the check needs an image to look up DNS records | pull the image the refusal names (`docker pull`), or release Traefik again |
+| the check needs the id of a project | run `--project-users add` for that project again |
+| the server's admin has to look at another project's containers first | find them in `domains claims`: one whose labels fail the check is marked so; for one whose user `--project-users` does not list, run `--project-users add` for its project again, or take it down as the deploy user (`docker compose -p <compose name> down`) if the project is gone |

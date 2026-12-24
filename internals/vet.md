@@ -68,6 +68,7 @@
 
 - Say everything through `devopsy --say`, laid out as `report` lays out devopsy's own lines (details, then the fix, then hints), a command only as a remedy's.
 - Offer a `domains` command only in what `domains` answers the admin who ran it, with no address, which devopsy's `--say` adds as typed, and tell a project user what to ask the server's admin for, in words: a project user cannot run it, and `--say` in a check the door runs knows no address typed.
+- Say what is the admin's to a project user with no fix and no name of another project, its user or its containers (`for_admin`, `foradmin`), the door's W0011 going with it, and keep the fix for the admin in docs/vet.md: the project user can apply none.
 - Escape every value of the file a message shows and cut it at 200 characters (`shown`), and never show `basicauth.users`'s value: a line break in a value would make lines of its own, and a hash is a secret.
 - Start a label's message with its compose service (`service web:`) and a custom domain's with the domain, name the label key in full with the name filled in, and name the templates' setting where they set it (`PROXY_DOMAINS`, `${COMPOSE_PROJECT_NAME}`): a template's user never wrote the label.
 - Say `yet` or `for now` in the first line of a refusal for now, and in its details that trying again does no harm: a project user told neither changes what needs no change.
