@@ -2029,21 +2029,41 @@ devopsy: | 2. if the domain is this project's, ask the server's admin to grant i
 	if out := h.sh(dir, nil, `devopsy domains claims`); !strings.HasSuffix(out, "(mnt/grants):\n  "+granted+"  shop "+shopID+"\n") {
 		t.Errorf("domains claims:\n%s", out)
 	}
-	h.sh(dir, nil, `devopsy domains block "$1"`, granted)
-	vet("a blocked domain", shop, file("shop-prod", granted), 1, "problems 1\n", "")
-	refused := func(args ...string) {
+	// What the admin can run next is offered as a command to copy, without an
+	// address, which devopsy's --say adds; a project user is offered none.
+	offers := func(said string, cmds ...string) {
 		t.Helper()
-		if _, said, code := h.run(dir, nil, "", `devopsy domains "$@"`, args...); code != 1 {
-			t.Errorf("domains %q: exit %d: %s", args, code, said)
+		var got []string
+		for _, l := range strings.Split(said, "\n") {
+			if _, c, ok := strings.Cut(l, "$ devopsy "); ok {
+				got = append(got, c)
+			}
+		}
+		if strings.Join(got, "\n") != strings.Join(cmds, "\n") {
+			t.Errorf("offered %q, want %q:\n%s", got, cmds, said)
 		}
 	}
-	refused("revoke", granted)
+	_, said, code := h.run(dir, nil, "", `devopsy domains block "$1"`, granted)
+	if code != 0 {
+		t.Fatalf("domains block: exit %d: %s", code, said)
+	}
+	offers(said, "domains unblock "+granted, "domains grant "+granted+" {project}")
+	vet("a blocked domain", shop, file("shop-prod", granted), 1, "problems 1\n", "")
+	refused := func(args ...string) string {
+		t.Helper()
+		_, said, code := h.run(dir, nil, "", `devopsy domains "$@"`, args...)
+		if code != 1 {
+			t.Errorf("domains %q: exit %d: %s", args, code, said)
+		}
+		return said
+	}
+	offers(refused("revoke", granted), "domains unblock "+granted)
 	h.sh(dir, nil, `devopsy domains unblock "$1"`, granted)
 	vet("a domain unblocked, the project's still", shop, file("shop-prod", granted), 0, "", "")
 	refused("unblock", granted)
 	refused("revoke", granted)
 	h.sh(dir, nil, `devopsy domains grant "$1" shop`, granted)
-	refused("unblock", granted)
+	offers(refused("unblock", granted), "domains revoke "+granted)
 	h.sh(dir, nil, `devopsy domains revoke "$1"`, granted)
 	if got := h.sh(dir, nil, `grep "^$1 " .devopsy/mnt/claims`, granted); got != granted+" - - from shop "+shopID+"\n" {
 		t.Errorf("mnt/claims after a revoke: %s", got)

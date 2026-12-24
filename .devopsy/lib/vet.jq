@@ -464,6 +464,9 @@ def plural($n; $word): "\($n) \($word)\(if $n == 1 then "" else "s" end)";
   def byhost: reduce .[] as $l ({}; .[$l.host] = $l);
   def say($level; $msg; $details; $fixes; $hints): {level: $level, msg: $msg, details: $details, fixes: $fixes, hints: $hints};
   def fix($text): {text: $text, cmds: []};
+  # A command of `domains`, for the admin alone, who typed one: devopsy adds
+  # the address they typed, so it names none.
+  def domains($text; $args): {text: $text, cmds: ["devopsy domains " + $args]};
   def words: [.level, .msg] + .details + ([.fixes[] | ["--fix", .text] + .cmds] | add // []) + ([.hints[] | ["--hint", .text] + .cmds] | add // []);
   def line: "say " + (words | @sh);
 
@@ -500,9 +503,9 @@ if $mode == "claims" or $mode == "failing" then
 # word on one domain, a revoke mnt/claims too.
 elif $mode == "grant" then
   ($a.ghost // "") as $h
-  | def refuse($msg; $details; $fixes): (say("error"; $msg; $details; [$fixes[] | fix(.)]; []) | line), "problems 1";
+  | def refuse($msg; $details; $fixes): (say("error"; $msg; $details; $fixes; []) | line), "problems 1";
   if $grants == null then refuse("this server's record of granted domains (mnt/grants) cannot be read"; ["a line of it is of no form this command writes"];
-      ["correct or remove that line by hand in Traefik's mnt/grants, a line per domain: <domain> <project> <project id>, or <domain> - - for a blocked domain"])
+      [fix("correct or remove that line by hand in Traefik's mnt/grants, a line per domain: <domain> <project> <project id>, or <domain> - - for a blocked domain")])
   elif ($h | hostname | not) then
     refuse("\($h | shown) is not a custom domain"; ["a domain is lowercase letters, digits, hyphens and dots, with no wildcard: each name is given by itself"]; [])
   elif $base != "" and ($h == $base or ($h | endswith("." + $base))) then
@@ -511,7 +514,7 @@ elif $mode == "grant" then
   # every project's custom domains, and this command too.
   elif $a.gact == "grant" and ((($a.gproject | validname) and ($a.gid | isid)) | not) then
     refuse("\($h) was not granted: project \($a.gproject | shown) has no valid project id on this server"; ["devopsy keeps it in door/ids/devopsy-\($a.gproject | shown), in the deploy user's devopsy directory"];
-      ["remove that file, then run --project-users add for the project on this server, which gives it a new id"])
+      [fix("remove that file, then run --project-users add for the project on this server, which gives it a new id")])
   else
     (first($grants[] | select(.host == $h)) // null) as $g
     | def drop: [$grants[] | select(.host != $h)];
@@ -527,15 +530,15 @@ elif $mode == "grant" then
     elif $a.gact == "block" then
       done(drop + [{host: $h, to: null}]; "\($h) is blocked: project users cannot reload or release with it";
         ["a site using the domain now keeps running, but its next reload or release will fail unless the domain is removed from its Traefik labels"];
-        [fix("to undo it, run domains unblock \($h), or grant the domain to a project")])
+        [domains("to unblock it:"; "unblock \($h)"), domains("to let one project use it, with the project's name in place of {project}:"; "grant \($h) {project}")])
     elif $a.gact == "unblock" then
       if $g == null then refuse("\($h) is not blocked"; []; [])
-      elif $g.to != null then refuse("\($h) is not blocked: it is granted to project \($g.to.p)"; []; ["run domains revoke \($h)"])
+      elif $g.to != null then refuse("\($h) is not blocked: it is granted to project \($g.to.p)"; []; [domains("to revoke the grant instead:"; "revoke \($h)")])
       else done(drop; "\($h) is no longer blocked: its TXT record decides which project can use it";
         ["a project that already has the domain keeps it until the TXT record names another project"]; [])
       end
     elif $g == null then refuse("\($h) is not granted to any project"; []; [])
-    elif $g.to == null then refuse("\($h) is not granted to any project: it is blocked"; []; ["run domains unblock \($h)"])
+    elif $g.to == null then refuse("\($h) is not granted to any project: it is blocked"; []; [domains("to unblock it instead:"; "unblock \($h)")])
     elif $claims0 == null then refuse("this server's record of custom domains (mnt/claims) cannot be read"; ["a line of it is of no form it writes"]; [])
     else
       # The project's claim goes as the limit drops one: a tombstone with
