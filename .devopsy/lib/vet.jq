@@ -519,9 +519,11 @@ elif $mode == "grant" then
       (say("info";
          (if $a.gproject == "" then "\($h) is granted to no one: its DNS record decides again which project serves it"
           elif $a.gproject == "-" then "\($h) is granted to no project: none can start or release with it"
-          else "\($h) is granted to project \($a.gproject): it serves the domain from its next release, with no DNS record" end);
+          else "\($h) is granted to project \($a.gproject), no TXT record needed" end);
          (if $a.gproject == "" then ["a project that already has the domain keeps it until another one's DNS record shows it controls the domain"]
-          else ["a site that runs with it keeps serving it until it is released without it or stopped"] end); []; []) | line),
+          elif $a.gproject == "-" then ["a site that runs with it keeps serving it until it is released without it or stopped"]
+          else ["\($a.gproject) gets it on its next reload or release with the domain",
+                "if another project uses the domain now, it needs to be released without it first"] end); []; []) | line),
       "problems 0"
   end
 else
