@@ -24,11 +24,11 @@
 # containers whose Traefik labels lib/vet does not take (docs/vet.md).
 #
 # grant: whose a project users' custom domain is, on the server's admin's
-# word, with no DNS record (mnt/grants, docs/vet.md).
+# word, with no TXT record (mnt/grants, docs/vet.md).
 #
 #   <project>  the domain is this project's
 #   --none     the domain is no project's
-#   --dns      no grant: the domain's DNS record decides, as without one
+#   --dns      no grant: the domain's TXT record decides, as without one
 set -eu
 # Hosts like *.example.org are words, never file patterns.
 set -f

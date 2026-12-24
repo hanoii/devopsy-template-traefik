@@ -202,7 +202,8 @@ down`), and the new project's next start passes.
 ### Granting a domain
 
 The server's admin can say which project serves a custom domain, with no
-DNS record, for example for a client whose DNS someone else manages:
+TXT record, for example for a client whose DNS someone else manages (the
+domain itself still has to point at the server):
 
 ```sh
 devopsy @vm1-traefik domains grant shop.com shop
@@ -211,24 +212,24 @@ devopsy @vm1-traefik domains grant shop.com shop
 `shop` is a project user of the server, added before the grant. Each name
 is granted by itself: `shop.com` and `www.shop.com` each need a grant.
 
-A grant goes before DNS. The project serves the domain from its next start
-or release, and every other project's start with it is refused, whatever
-the domain's record says. A site that already runs with the domain keeps
-serving it until it is released without it or stopped, so granting it to
-another project moves it as a changed record does
+A grant goes before the TXT record. The project gets the domain on its next
+reload or release with it, and every other project's reload or release with
+the domain is refused, whatever the record says. If another project uses
+the domain now, its site keeps running, and that project needs to be
+released without the domain first, as when a changed record moves it
 ([Moving a domain](#moving-a-domain)).
 
 ```sh
 devopsy @vm1-traefik domains grant shop.com --none   # no project's
-devopsy @vm1-traefik domains grant shop.com --dns    # its record decides again
+devopsy @vm1-traefik domains grant shop.com --dns    # its TXT record decides
 ```
 
-After `--dns`, a project that has the domain keeps it until another
-project's record shows that it controls it.
+After `--dns`, a project that already has the domain keeps it until the TXT
+record names another project.
 
 A grant holds the project's id, so a project removed with `--destroy` and
 added again under the same name needs a new one. Until then the old grant
-counts for nothing, though `domains claims` still lists it: the domain's DNS
+counts for nothing, though `domains claims` still lists it: the domain's TXT
 record decides. A granted domain counts
 toward the project's limit as any other. Grants are for project users: a
 project of the deploy user's is never checked, and its site can serve any
