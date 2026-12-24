@@ -2006,8 +2006,8 @@ project users' containers whose Traefik labels lib/vet does not take, each held 
 	}
 
 	// domains grant: the project's id from devopsy's, the domain served
-	// with no lookup, the listing, then a block and
-	// a reset.
+	// with no lookup, the listing, then a block,
+	// an unblock and a revoke, which takes the project's claim too.
 	stub(nil)
 	h.sh("/", nil, `mkdir -p ~/.config/devopsy/door/ids && echo "$1" >~/.config/devopsy/door/ids/devopsy-shop`, shopID)
 	t.Cleanup(func() { h.sh("/", nil, `rm -f ~/.config/devopsy/door/ids/devopsy-shop`) })
@@ -2031,20 +2031,39 @@ devopsy: | 2. if the domain is this project's, ask the server's admin to grant i
 	}
 	h.sh(dir, nil, `devopsy domains block "$1"`, granted)
 	vet("a blocked domain", shop, file("shop-prod", granted), 1, "problems 1\n", "")
-	h.sh(dir, nil, `devopsy domains reset "$1"`, granted)
-	vet("a domain with no grant any more", shop, file("shop-prod", granted), 0, "", "")
+	refused := func(args ...string) {
+		t.Helper()
+		if _, said, code := h.run(dir, nil, "", `devopsy domains "$@"`, args...); code != 1 {
+			t.Errorf("domains %q: exit %d: %s", args, code, said)
+		}
+	}
+	refused("revoke", granted)
+	h.sh(dir, nil, `devopsy domains unblock "$1"`, granted)
+	vet("a domain unblocked, the project's still", shop, file("shop-prod", granted), 0, "", "")
+	refused("unblock", granted)
+	refused("revoke", granted)
+	h.sh(dir, nil, `devopsy domains grant "$1" shop`, granted)
+	refused("unblock", granted)
+	h.sh(dir, nil, `devopsy domains revoke "$1"`, granted)
+	if got := h.sh(dir, nil, `grep "^$1 " .devopsy/mnt/claims`, granted); got != granted+" - - from shop "+shopID+"\n" {
+		t.Errorf("mnt/claims after a revoke: %s", got)
+	}
+	if _, said, code := h.run(dir, nil, "", `devopsy domains claims`); code != 0 {
+		t.Errorf("domains claims after a revoke: exit %d: %s", code, said)
+	}
+	vet("a domain revoked, with no TXT record", shop, file("shop-prod", granted), 1, "problems 1\n", "")
 	for _, args := range [][]string{{granted}, {granted, "nobody"}, {granted, "../shop"}, {granted, "--none"}, {"*.example.net", "shop"}, {"x.vm1.example.com", "shop"}} {
 		if _, said, code := h.run(dir, nil, "", `devopsy domains grant "$@"`, args...); code == 0 {
 			t.Errorf("domains grant %q passed: %s", args, said)
 		}
 	}
-	for _, args := range [][]string{{"block"}, {"block", "*.example.net"}, {"block", granted, "shop"}, {"reset"}} {
+	for _, args := range [][]string{{"block"}, {"block", "*.example.net"}, {"block", granted, "shop"}, {"unblock"}, {"revoke"}, {"revoke", granted, "shop"}} {
 		if _, said, code := h.run(dir, nil, "", `devopsy domains "$@"`, args...); code == 0 {
 			t.Errorf("domains %q passed: %s", args, said)
 		}
 	}
 	if got := h.sh(dir, nil, `cat .devopsy/mnt/grants`); got != "" {
-		t.Errorf("mnt/grants after a reset and the refusals: %s", got)
+		t.Errorf("mnt/grants after a revoke and the refusals: %s", got)
 	}
 	container("vd-news-web", "devopsy-news", "news-prod", "traefik.enable=true", "traefik.http.services.news-prod_web.loadbalancer.server.url=http://203.0.113.10/")
 	if out, err := docker("exec", h.name, "groupadd", "devopsy-projects"); err != nil {

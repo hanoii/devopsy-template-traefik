@@ -41,9 +41,10 @@
 # needs that are missing (check), --claims lists mnt/claims with the
 # door's containers serving each domain (domains claims), and --failing
 # the door's containers whose labels fail the label-shape check (check).
-# --grant <domain> <project>, --block <domain> and --reset <domain> (domains
-# grant, block, reset) record in mnt/grants whose a custom domain is, no
-# project user's, or neither, under the lock of mnt/claims: a
+# --grant <domain> <project> and --block <domain> (domains grant, block)
+# record in mnt/grants that a custom domain is a project's or no project
+# user's, and --revoke and --unblock <domain> remove that, a revoke the
+# project's claim on it too, under the lock of mnt/claims: a
 # start that takes a domain reads both under it. A grant holds the
 # project's id, read where devopsy keeps it, so a later project of the
 # same name is not granted it.
@@ -151,7 +152,7 @@ read_grants() {
   fetch "$grants" "$t/grants" "its record of granted domains ($grants)" || :
 }
 
-usage="usage: vet [--tools | --claims | --failing | --grant <domain> <project> | --block <domain> | --reset <domain>]"
+usage="usage: vet [--tools | --claims | --failing | --grant <domain> <project> | --revoke <domain> | --block <domain> | --unblock <domain>]"
 granting=false
 case ${1:-} in
   --claims | --failing)
@@ -165,11 +166,11 @@ case ${1:-} in
       for_admin "$checkname could not list its record of custom domains" "$(cat "$t/jqerr")"
     exit 0
     ;;
-  --block | --reset)
+  --revoke | --block | --unblock)
     [ $# -eq 2 ] || for_admin "usage: domains ${1#--} <domain>"
     granting=true
-    gproject='' gid=''
-    [ "$1" = --reset ] || gproject=- gid=-
+    gproject=
+    gid=
     ;;
   --grant)
     [ $# -eq 3 ] || for_admin "usage: domains grant <domain> <project>"
@@ -471,7 +472,8 @@ if [ "$granting" = true ]; then
     for_admin "$checkname needs flock, which this server lacks" --fix "install flock on this server (Debian's package util-linux)"
   lock_claims || for_admin "nothing was changed: this server's check of projects' domains is busy" "try again in a minute"
   read_grants
-  out=$(jq -n -r -f "$lib/vet.jq" --arg mode grant --arg base "$base" --rawfile grants "$t/grants" \
+  read_claims
+  out=$(jq -n -r -f "$lib/vet.jq" --arg mode grant --arg gact "${1#--}" --arg base "$base" --rawfile grants "$t/grants" --rawfile claims "$t/claims" \
     --arg ghost "$2" --arg gproject "$gproject" --arg gid "$gid" 2>"$t/jqerr") ||
     for_admin "nothing was changed: jq failed" "$(cat "$t/jqerr")"
   eval "$out"

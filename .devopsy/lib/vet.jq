@@ -44,9 +44,9 @@
 # lib/vet at each read and write of mnt/claims, so every counter here was
 # read after both) and probes (`project n held|free` lines). mode claims
 # and mode failing take claims and containers, with no file, for `domains
-# claims` and Traefik's check. mode grant takes grants, base and what
-# `domains grant|block|reset` was asked: ghost, the domain, and gproject and gid, the
-# project's (- and - to block, both empty to reset).
+# claims` and Traefik's check. mode grant takes grants, claims, base
+# and what `domains` was asked: gact, grant, revoke, block or unblock,
+# ghost, the domain, and for a grant gproject and gid, the project's.
 #
 # A literal matcher: keys are compared as path arrays, values with ==,
 # startswith, endswith and split, characters through explode. No regex
@@ -496,10 +496,11 @@ if $mode == "claims" or $mode == "failing" then
      end)
   end
 
-# `domains grant|block|reset`: mnt/grants with the admin's word on one domain.
+# `domains grant|revoke|block|unblock`: mnt/grants with the admin's
+# word on one domain, a revoke mnt/claims too.
 elif $mode == "grant" then
   ($a.ghost // "") as $h
-  | def refuse($msg; $details; $fixes): (say("error"; $msg; $details; $fixes; []) | line), "problems 1";
+  | def refuse($msg; $details; $fixes): (say("error"; $msg; $details; [$fixes[] | fix(.)]; []) | line), "problems 1";
   if $grants == null then refuse("this server's record of granted domains (mnt/grants) cannot be read"; ["a line of it is of no form this command writes"];
       ["correct or remove that line by hand in Traefik's mnt/grants, a line per domain: <domain> <project> <project id>, or <domain> - - for a blocked domain"])
   elif ($h | hostname | not) then
@@ -508,24 +509,46 @@ elif $mode == "grant" then
     refuse("\($h) is under this server's base domain, \($base)"; ["each environment has its own address there, and no other name is a project's"]; [])
   # Only what parsegrants takes is written: a line it refuses would refuse
   # every project's custom domains, and this command too.
-  elif $a.gproject != "" and $a.gproject != "-" and ((($a.gproject | validname) and ($a.gid | isid)) | not) then
+  elif $a.gact == "grant" and ((($a.gproject | validname) and ($a.gid | isid)) | not) then
     refuse("\($h) was not granted: project \($a.gproject | shown) has no valid project id on this server"; ["devopsy keeps it in door/ids/devopsy-\($a.gproject | shown), in the deploy user's devopsy directory"];
       ["remove that file, then run --project-users add for the project on this server, which gives it a new id"])
   else
-    ([$grants[] | select(.host != $h)]
-      + (if $a.gproject == "" then [] elif $a.gproject == "-" then [{host: $h, to: null}] else [{host: $h, to: {p: $a.gproject, id: $a.gid}}] end)
-      | grantstext) as $text
-    | (if $text != ($a.grants // "") then "write_grants " + ($text | @sh) else empty end),
-      (say("info";
-         (if $a.gproject == "" then "\($h) has no grant now: its TXT record decides which project can use it"
-          elif $a.gproject == "-" then "\($h) is blocked: project users cannot reload or release with it"
-          else "\($h) is granted to project \($a.gproject), no TXT record needed" end);
-         (if $a.gproject == "" then ["a project that already has the domain keeps it until the TXT record names another project"]
-          elif $a.gproject == "-" then ["a site using the domain now keeps running, but its next release needs to be without it"]
-          else ["\($a.gproject) gets it on its next reload or release with the domain",
-                "if another project uses the domain now, it needs to be released without it first"] end); [];
-         (if $a.gproject == "-" then [fix("to unblock it, run domains reset \($h)")] else [] end)) | line),
-      "problems 0"
+    (first($grants[] | select(.host == $h)) // null) as $g
+    | def drop: [$grants[] | select(.host != $h)];
+      def done($gs; $msg; $details; $hints):
+        ($gs | grantstext) as $text
+        | (if $text != ($a.grants // "") then "write_grants " + ($text | @sh) else empty end),
+          (say("info"; $msg; $details; []; $hints) | line),
+          "problems 0";
+    if $a.gact == "grant" then
+      done(drop + [{host: $h, to: {p: $a.gproject, id: $a.gid}}]; "\($h) is granted to project \($a.gproject), no TXT record needed";
+        ["\($a.gproject) gets it on its next reload or release with the domain",
+         "if another project uses the domain now, it needs to be released without it first"]; [])
+    elif $a.gact == "block" then
+      done(drop + [{host: $h, to: null}]; "\($h) is blocked: project users cannot reload or release with it";
+        ["a site using the domain now keeps running, but its next release needs to be without it"];
+        [fix("to undo it, run domains unblock \($h), or grant the domain to a project")])
+    elif $a.gact == "unblock" then
+      if $g == null then refuse("\($h) is not blocked"; []; [])
+      elif $g.to != null then refuse("\($h) is not blocked: it is granted to project \($g.to.p)"; []; ["to take it back from \($g.to.p), run domains revoke \($h)"])
+      else done(drop; "\($h) is no longer blocked: its TXT record decides which project can use it";
+        ["a project that already has the domain keeps it until the TXT record names another project"]; [])
+      end
+    elif $g == null then refuse("\($h) is not granted to any project"; []; [])
+    elif $g.to == null then refuse("\($h) is not granted to any project: it is blocked"; []; ["to unblock it, run domains unblock \($h)"])
+    elif $claims0 == null then refuse("this server's record of custom domains (mnt/claims) cannot be read"; ["a line of it is of no form it writes"]; [])
+    else
+      # The project's claim goes as the limit drops one: a tombstone with
+      # an entry not stamped yet, so another project still waits on the
+      # starts that read the claim. Written before the grant goes: cut
+      # between the two, the grant stands and the revoke can run again.
+      ([$claims0[] | if .host == $h and same(.holder; $g.to)
+          then .from = [.from[] | select(same(.; $g.to) | not)] + [$g.to + {e: null}] | .holder = null | .waiting = false | .passed = [] else . end]
+        | claimstext) as $cl
+      | (if $cl != ($claims0 | claimstext) then "write_claims " + ($cl | @sh) else empty end),
+        done(drop; "\($h) is no longer granted to project \($g.to.p)";
+          ["its site keeps running, but \($g.to.p) needs the TXT record for its next reload or release with the domain"]; [])
+    end
   end
 else
 

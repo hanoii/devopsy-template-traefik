@@ -141,20 +141,20 @@ func grantProject(t *testing.T, name, idDir, id string) (host, string) {
 
 // `domains grant` refuses a project whose id file holds no id, and leaves
 // mnt/grants as it was: a line that cannot be read back would refuse every
-// project's start with a custom domain, and `domains reset` too.
+// project's start with a custom domain, and every other `domains grant` too.
 func TestVetGrantRefusesAnIDOfNoForm(t *testing.T) {
 	for name, id := range map[string]string{"empty": "", "short": "5f3a9c1e7d2b4a6\n", "two lines": shopID + "\nother.example.net app " + shopID + "\n"} {
 		t.Run(name, func(t *testing.T) {
 			h, dir := grantProject(t, "vetgrantid", "/home/devopsy/.config/devopsy/door/ids", id)
 			_, said, code := h.run(dir, nil, "", `devopsy domains grant granted.example.net app`)
-			if code == 0 {
-				t.Errorf("domains grant passed on an id of no form (%q): %s", id, said)
+			if code == 0 || !strings.Contains(said, "no valid project id") {
+				t.Errorf("domains grant on an id of no form (%q): exit %d: %s", id, code, said)
 			}
 			if got, _ := h.shErr(dir, nil, `cat .devopsy/mnt/grants 2>/dev/null`); got != "" {
 				t.Errorf("mnt/grants after a grant refused:\n%s", got)
 			}
-			if _, said, code := h.run(dir, nil, "", `devopsy domains reset granted.example.net`); code != 0 {
-				t.Errorf("domains reset after it: exit %d: %s", code, said)
+			if _, said, code := h.run(dir, nil, "", `devopsy domains block granted.example.net`); code != 0 {
+				t.Errorf("domains block after it: exit %d: %s", code, said)
 			}
 		})
 	}

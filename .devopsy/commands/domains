@@ -1,9 +1,9 @@
 #!/bin/sh
-## Description: DNS, certificate and next step per host this Traefik routes (domains [<compose project>] [--retry] | domains claims | domains grant <domain> <project> | domains block|reset <domain>)
+## Description: DNS, certificate and next step per host this Traefik routes (domains [<compose project>] [--retry] | domains claims | domains grant <domain> <project> | domains revoke|block|unblock <domain>)
 # devopsy @<server>-traefik domains [<compose project>] [--retry]
 # devopsy @<server>-traefik domains claims
 # devopsy @<server>-traefik domains grant <domain> <project>
-# devopsy @<server>-traefik domains block|reset <domain>
+# devopsy @<server>-traefik domains revoke|block|unblock <domain>
 #
 # For a compose project (like whoami-prod), the hosts its running containers'
 # Traefik rules name; without one, every host Traefik routes and its
@@ -26,9 +26,10 @@
 #
 # On the server's admin's word, for project users (mnt/grants, docs/vet.md):
 #
-#   grant  the domain is this project's, with no TXT record
-#   block  no project user can use the domain
-#   reset  no grant or block: the domain's TXT record decides
+#   grant    the domain is this project's, with no TXT record
+#   revoke   the project needs the TXT record again
+#   block    no project user can use the domain
+#   unblock  the domain's TXT record decides again
 set -eu
 # Hosts like *.example.org are words, never file patterns.
 set -f
@@ -38,7 +39,7 @@ project=
 retry=0
 [ "$*" != claims ] || exec "$dir/lib/vet" --claims
 case ${1:-} in
-  grant | block | reset)
+  grant | revoke | block | unblock)
     if [ "${2:-}" != -h ] && [ "${2:-}" != --help ]; then
       word=$1
       shift
@@ -50,7 +51,7 @@ for a in "$@"; do
   case $a in
     --retry) retry=1 ;;
     -h | --help)
-      sed -n '3,31p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '3,32p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     -*) die "usage: domains [<compose project>] [--retry]" ;;

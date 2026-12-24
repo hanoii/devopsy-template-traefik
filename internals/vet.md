@@ -1,6 +1,6 @@
 # Vet
 
-`lib/vet`, the check of a project user's `traefik.*` labels and custom domains that devopsy's door runs (`door: vets:`, devopsy-cli's docs/project-users.md) on the project's rendered compose file before a start and before a release goes live: what it takes, the TXT records, `mnt/claims` and `mnt/grants`, the door's generations, its messages, its exit and its settings. Code: `lib/vet`, `lib/vet.jq`, `lib/doh`, `vet_settings`, `check_vet_tools` and `warn_unvetted` in `lib/common.sh`, `domains claims` and `domains grant` in `commands/domains`; tests `tests/vet_test.go`, `tests/testdata/vet/`.
+`lib/vet`, the check of a project user's `traefik.*` labels and custom domains that devopsy's door runs (`door: vets:`, devopsy-cli's docs/project-users.md) on the project's rendered compose file before a start and before a release goes live: what it takes, the TXT records, `mnt/claims` and `mnt/grants`, the door's generations, its messages, its exit and its settings. Code: `lib/vet`, `lib/vet.jq`, `lib/doh`, `vet_settings`, `check_vet_tools` and `warn_unvetted` in `lib/common.sh`, `domains claims`, `domains grant`, `revoke`, `block` and `unblock` in `commands/domains`; tests `tests/vet_test.go`, `tests/testdata/vet/`.
 
 ## What it takes
 
@@ -40,6 +40,7 @@
 - Give `domains claims` (`lib/vet --claims`) and `check` (`lib/vet --failing`, `warn_unvetted`) the same jq as a start, the containers by their user: the live users are the door's.
 - Read a grant (`mnt/grants`, `host project id` lines, `host - -` for no project) before the claim and before DNS: a host granted to the asker is proved with no lookup, and one granted to another live project, or to none, is refused whatever the claim or the record says.
 - Never let a grant write `mnt/claims`: a move on a grant is the asker's own start's, with its stamp, bump and wait on the old holder's containers, since those guard against what the old holder runs, not how the host was proved.
+- Drop the project's claim at a `domains revoke`, as the limit drops one (a tombstone with an unstamped entry), written before the grant goes, and at no other command of the admin's: a claim made on the grant would keep the domain with no TXT record, and an `unblock` gives the domain back to who had it.
 - Take a grant whose `project id` is no live user's as no grant: the id is the destroyed project's, and a later one of the same name is granted nothing.
 - Write and read `mnt/grants` under `mnt/claims.lock` when a start takes a host: a grant made between a start's proof and its write would otherwise be missed.
 - Leave out of the stamp's clear a `waiting` line whose host is granted away: it would go live for a project the admin refused.
