@@ -45,8 +45,8 @@
 # read after both) and probes (`project n held|free` lines). mode claims
 # and mode failing take claims and containers, with no file, for `domains
 # claims` and Traefik's check. mode grant takes grants, base and what
-# `domains grant` was asked: ghost, the domain, and gproject and gid, the
-# project's (- and - for no project, both empty to remove the grant).
+# `domains grant|block|reset` was asked: ghost, the domain, and gproject and gid, the
+# project's (- and - to block, both empty to reset).
 #
 # A literal matcher: keys are compared as path arrays, values with ==,
 # startswith, endswith and split, characters through explode. No regex
@@ -487,8 +487,8 @@ if $mode == "claims" or $mode == "failing" then
           ($all[] | select(serves($h)) | "    served by \(container)" + (if .bad then " (its labels fail the check)" else "" end)))
      end),
     (if ($grants | length) == 0 then empty
-     else "custom domains the server's admin granted, whatever their DNS records say (mnt/grants):",
-       ($grants | sort_by(.host)[] | "  \(.host)  " + (if .to == null then "no project's" else "\(.to.p) \(.to.id)" end))
+     else "custom domains the server's admin granted or blocked, whatever their TXT records say (mnt/grants):",
+       ($grants | sort_by(.host)[] | "  \(.host)  " + (if .to == null then "blocked" else "\(.to.p) \(.to.id)" end))
      end),
     (if ($bad | length) == 0 then empty
      else "project users' containers whose Traefik labels lib/vet does not take, each held as serving every custom domain:",
@@ -496,14 +496,14 @@ if $mode == "claims" or $mode == "failing" then
      end)
   end
 
-# `domains grant`: mnt/grants with the admin's word on one domain.
+# `domains grant|block|reset`: mnt/grants with the admin's word on one domain.
 elif $mode == "grant" then
   ($a.ghost // "") as $h
   | def refuse($msg; $details; $fixes): (say("error"; $msg; $details; $fixes; []) | line), "problems 1";
   if $grants == null then refuse("this server's record of granted domains (mnt/grants) cannot be read"; ["a line of it is of no form this command writes"];
-      ["correct or remove that line by hand in Traefik's mnt/grants, a line per domain: <domain> <project> <project id>, or <domain> - - for no project"])
+      ["correct or remove that line by hand in Traefik's mnt/grants, a line per domain: <domain> <project> <project id>, or <domain> - - for a blocked domain"])
   elif ($h | hostname | not) then
-    refuse("\($h | shown) is not a domain to grant"; ["a domain is lowercase letters, digits, hyphens and dots, with no wildcard: each name is granted by itself"]; [])
+    refuse("\($h | shown) is not a custom domain"; ["a domain is lowercase letters, digits, hyphens and dots, with no wildcard: each name is given by itself"]; [])
   elif $base != "" and ($h == $base or ($h | endswith("." + $base))) then
     refuse("\($h) is under this server's base domain, \($base)"; ["each environment has its own address there, and no other name is a project's"]; [])
   # Only what parsegrants takes is written: a line it refuses would refuse
@@ -518,12 +518,13 @@ elif $mode == "grant" then
     | (if $text != ($a.grants // "") then "write_grants " + ($text | @sh) else empty end),
       (say("info";
          (if $a.gproject == "" then "\($h) has no grant now: its TXT record decides which project can use it"
-          elif $a.gproject == "-" then "\($h) is granted to no project: project users cannot reload or release with it"
+          elif $a.gproject == "-" then "\($h) is blocked: project users cannot reload or release with it"
           else "\($h) is granted to project \($a.gproject), no TXT record needed" end);
          (if $a.gproject == "" then ["a project that already has the domain keeps it until the TXT record names another project"]
           elif $a.gproject == "-" then ["a site using the domain now keeps running, but its next release needs to be without it"]
           else ["\($a.gproject) gets it on its next reload or release with the domain",
-                "if another project uses the domain now, it needs to be released without it first"] end); []; []) | line),
+                "if another project uses the domain now, it needs to be released without it first"] end); [];
+         (if $a.gproject == "-" then [fix("to unblock it, run domains reset \($h)")] else [] end)) | line),
       "problems 0"
   end
 else

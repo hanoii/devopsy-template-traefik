@@ -1,8 +1,9 @@
 #!/bin/sh
-## Description: DNS, certificate and next step per host this Traefik routes (domains [<compose project>] [--retry] | domains claims | domains grant <domain> <project>)
+## Description: DNS, certificate and next step per host this Traefik routes (domains [<compose project>] [--retry] | domains claims | domains grant <domain> <project> | domains block|reset <domain>)
 # devopsy @<server>-traefik domains [<compose project>] [--retry]
 # devopsy @<server>-traefik domains claims
-# devopsy @<server>-traefik domains grant <domain> <project> | --none | --dns
+# devopsy @<server>-traefik domains grant <domain> <project>
+# devopsy @<server>-traefik domains block|reset <domain>
 #
 # For a compose project (like whoami-prod), the hosts its running containers'
 # Traefik rules name; without one, every host Traefik routes and its
@@ -23,12 +24,11 @@
 # each is (mnt/claims), with the containers serving each, and their
 # containers whose Traefik labels lib/vet does not take (docs/vet.md).
 #
-# grant: whose a project users' custom domain is, on the server's admin's
-# word, with no TXT record (mnt/grants, docs/vet.md).
+# On the server's admin's word, for project users (mnt/grants, docs/vet.md):
 #
-#   <project>  the domain is this project's
-#   --none     the domain is no project's
-#   --dns      no grant: the domain's TXT record decides, as without one
+#   grant  the domain is this project's, with no TXT record
+#   block  no project user can use the domain
+#   reset  no grant or block: the domain's TXT record decides
 set -eu
 # Hosts like *.example.org are words, never file patterns.
 set -f
@@ -37,10 +37,15 @@ set -f
 project=
 retry=0
 [ "$*" != claims ] || exec "$dir/lib/vet" --claims
-if [ "${1:-}" = grant ] && [ "${2:-}" != -h ] && [ "${2:-}" != --help ]; then
-  shift
-  exec "$dir/lib/vet" --grant "$@"
-fi
+case ${1:-} in
+  grant | block | reset)
+    if [ "${2:-}" != -h ] && [ "${2:-}" != --help ]; then
+      word=$1
+      shift
+      exec "$dir/lib/vet" "--$word" "$@"
+    fi
+    ;;
+esac
 for a in "$@"; do
   case $a in
     --retry) retry=1 ;;

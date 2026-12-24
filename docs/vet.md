@@ -220,11 +220,15 @@ released without the domain first, as when a changed record moves it
 ([Moving a domain](#moving-a-domain)).
 
 ```sh
-devopsy @vm1-traefik domains grant shop.com --none   # no project's
-devopsy @vm1-traefik domains grant shop.com --dns    # its TXT record decides
+devopsy @vm1-traefik domains block shop.com   # no project user can use it
+devopsy @vm1-traefik domains reset shop.com   # its TXT record decides
 ```
 
-After `--dns`, a project that already has the domain keeps it until the TXT
+While a domain is blocked, no project user can reload or release with
+it, whatever its TXT record says. A site using it keeps running, but its next
+release needs to be without it. `reset` removes a grant or a block.
+
+After a reset, a project that already has the domain keeps it until the TXT
 record names another project.
 
 A grant holds the project's id, so a project removed with `--destroy` and

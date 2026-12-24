@@ -127,7 +127,7 @@ custom domains of project users (mnt/claims):
   www.example.org  blog 0123456789abcdef, waiting for older starts and other projects' containers
     starts of shop 5f3a9c1e7d2b4a60 up to generation 3
     served by devopsy-shop  shop-prod  shop-prod-web-1 (running)
-custom domains the server's admin granted, whatever their DNS records say (mnt/grants):
+custom domains the server's admin granted or blocked, whatever their TXT records say (mnt/grants):
   shop.example.net  shop 5f3a9c1e7d2b4a60
 project users' containers whose Traefik labels lib/vet does not take, each held as serving every custom domain:
   devopsy-news  news-prod  news-prod-web-1 (running)

@@ -41,8 +41,9 @@
 # needs that are missing (check), --claims lists mnt/claims with the
 # door's containers serving each domain (domains claims), and --failing
 # the door's containers whose labels fail the label-shape check (check).
-# --grant <domain> <project> | --none | --dns records in mnt/grants whose
-# a custom domain is (domains grant), under the lock of mnt/claims: a
+# --grant <domain> <project>, --block <domain> and --reset <domain> (domains
+# grant, block, reset) record in mnt/grants whose a custom domain is, no
+# project user's, or neither, under the lock of mnt/claims: a
 # start that takes a domain reads both under it. A grant holds the
 # project's id, read where devopsy keeps it, so a later project of the
 # same name is not granted it.
@@ -150,7 +151,7 @@ read_grants() {
   fetch "$grants" "$t/grants" "its record of granted domains ($grants)" || :
 }
 
-usage="usage: vet [--tools | --claims | --failing | --grant <domain> <project> | --none | --dns]"
+usage="usage: vet [--tools | --claims | --failing | --grant <domain> <project> | --block <domain> | --reset <domain>]"
 granting=false
 case ${1:-} in
   --claims | --failing)
@@ -164,15 +165,19 @@ case ${1:-} in
       for_admin "$checkname could not list its record of custom domains" "$(cat "$t/jqerr")"
     exit 0
     ;;
+  --block | --reset)
+    [ $# -eq 2 ] || for_admin "usage: domains ${1#--} <domain>"
+    granting=true
+    gproject='' gid=''
+    [ "$1" = --reset ] || gproject=- gid=-
+    ;;
   --grant)
-    [ $# -eq 3 ] || for_admin "usage: domains grant <domain> <project> | --none | --dns"
+    [ $# -eq 3 ] || for_admin "usage: domains grant <domain> <project>"
     granting=true
     gproject=$3
     gid=
     case $3 in
-      --none) gproject=- gid=- ;;
-      --dns) gproject= ;;
-      '' | *[!a-z0-9-]* | -*) for_admin "usage: domains grant <domain> <project> | --none | --dns" ;;
+      '' | *[!a-z0-9-]* | -*) for_admin "usage: domains grant <domain> <project>" ;;
       *)
         # The door's directory by devopsy's own rule (its DoorDir).
         if [ -n "${DEVOPSY_HOME:-}" ]; then
@@ -464,11 +469,11 @@ bump() {
 if [ "$granting" = true ]; then
   command -v flock >/dev/null 2>&1 ||
     for_admin "$checkname needs flock, which this server lacks" --fix "install flock on this server (Debian's package util-linux)"
-  lock_claims || for_admin "the domain was not granted: this server's check of projects' domains is busy" "try again in a minute"
+  lock_claims || for_admin "nothing was changed: this server's check of projects' domains is busy" "try again in a minute"
   read_grants
   out=$(jq -n -r -f "$lib/vet.jq" --arg mode grant --arg base "$base" --rawfile grants "$t/grants" \
     --arg ghost "$2" --arg gproject "$gproject" --arg gid "$gid" 2>"$t/jqerr") ||
-    for_admin "the domain was not granted: jq failed" "$(cat "$t/jqerr")"
+    for_admin "nothing was changed: jq failed" "$(cat "$t/jqerr")"
   eval "$out"
   release_lock
   [ "$problems" = 0 ] || exit 1
