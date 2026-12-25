@@ -335,5 +335,5 @@ the refusals with a known fix:
 | the check needs `jq` or `flock` | install it on the server (in Debian, `jq` is in the package `jq` and `flock` in `util-linux`) |
 | the check cannot read its settings | release Traefik again, or `--reload` it: Traefik's deploy writes them |
 | the check needs an image to look up DNS records | pull the image the refusal names (`docker pull`), or release Traefik again |
-| the check needs the id of a project | run `--project-users add` for that project again |
+| a project has no project id | run `--project-users add` for that project again |
 | the server's admin has to look at another project's containers first | find them in `domains claims`: one whose labels fail the check is marked so; for one whose user `--project-users` does not list, run `--project-users add` for its project again, or take it down as the deploy user (`docker compose -p <compose name> down`) if the project is gone |

@@ -746,8 +746,7 @@ else
       def checkname: $a.checkname // "";
     if ($H | length) == 0 then verdict({msgs: $labelmsgs})
     elif ($id | isid | not) then
-      verdict(admin(checkname + " needs the id of the project \($project | shown), which has none on this server";
-        ["the id is the value of the DNS record that verifies \(if ($H | length) > 1 then "each" else "a" end) custom domain (\($H | andlist))"]))
+      verdict(admin("project \($project | shown) has no project id on this server, so its custom domains cannot be verified"; []))
     elif $a.users == null then "next users"
     elif $users == null then verdict(admin(checkname + " cannot read the list of project users"; ["a line of it is of no form it knows"]))
     elif any($users[]; same(.; $me)) | not then

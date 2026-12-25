@@ -187,7 +187,7 @@ func TestVetLabels(t *testing.T) {
 	add("the address with no base domain", base(nil), "shop-prod.vm1.example.com is not verified as this project's yet")
 	cases[len(cases)-1].base = ""
 	add("a custom domain with no id", base(map[string]any{r + "rule": "Host(`shop.example.net`)"}),
-		"this server's check of the project's Traefik labels needs the id of the project shop, which has none on this server", "admin")
+		"project shop has no project id on this server, so its custom domains cannot be verified", "admin")
 	cases[len(cases)-1].id = ""
 
 	// Values: the server's entrypoints and resolvers, numbers, the forms
@@ -462,7 +462,7 @@ devopsy: | the labels a project may set: https://github.com/hanoii/devopsy-templ
 	admin("no id", noID, custom)
 	// It names the project as --project-users add takes it (shop), never the
 	// compose file's name (shop-prod), for the admin it is passed on to.
-	if _, said, _ := vet(noID, custom); !strings.Contains(said, "needs the id of the project shop, which has none on this server\n") {
+	if _, said, _ := vet(noID, custom); !strings.Contains(said, "devopsy: error: project shop has no project id on this server, so its custom domains cannot be verified\n") {
 		t.Errorf("no id, not naming the project shop:\n%s", said)
 	}
 	admin("no live users", door, custom)
